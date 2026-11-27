@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Zwift Ride Button Logger</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; }
+    button { padding: .6rem 1.2rem; font-size: 1rem; margin-right: .5rem; cursor: pointer; }
+    #status { margin: 1rem 0; font-weight: 600; }
+    #log { background: #111; color: #0f0; padding: 1rem; border-radius: 6px; height: 300px; overflow-y: auto; font-family: monospace; font-size: .9rem; white-space: pre-wrap; }
+    .pressed { color: #0f0; }
+    .released { color: #888; }
+    .analog { color: #0ff; }
+    .error { color: #f44; }
+  </style>
+</head>
+<body>
+  <h1>Zwift Ride Button Logger</h1>
+  <p>Connect to the <strong>left</strong> Ride controller. Right‑side presses are tunnelled through the left controller, so both sides are captured automatically.</p>
+
+  <div>
+    <button id="btnConnect">Connect to Left Ride Controller</button>
+    <button id="btnExport" disabled>Export Log</button>
+    <button id="btnClear" disabled>Clear Log</button>
+  </div>
+
+  <div id="status">Not connected</div>
+  <div id="log"></div>
+
+  <script>
+    // ------------------------------------------------------------------
+    // BLE UUIDs (Zwift Ride / Play custom service)
+    // ------------------------------------------------------------------
+    const ZWIFT_SERVICE_UUID = '00000001-19ca-4651-86e5-fa29dcdd09d1';
+    const SYNC_RX_UUID       = '00000003-19ca-4651-86e5-fa29dcdd09d1'; // write
+    const SYNC_TX_UUID       = '00000004-19ca-4651-86e5-fa29dcdd09d1'; // indicate
+    const NOTIFY_UUID        = '00000002-19ca-4651-86e5-fa29dcdd09d1'; // notify
+
+    // ------------------------------------------------------------------
+    // Button mask definitions (from Makinolo's .proto)
+    // ------------------------------------------------------------------
+    const BUTTONS = {
+      0x00001: 'LEFT_BTN',
+      0x00002: 'UP_BTN',
+      0x00004: 'RIGHT_BTN',
+      0x00008: 'DOWN_BTN',
+      0x00010: 'A_BTN',
+      0x00020: 'B_BTN',
+      0x00040: 'Y_BTN',
+      0x00100: 'Z_BTN',
+      0x00200: 'SHFT_UP_L_BTN',
+      0x00400: 'SHFT_DN_L_BTN',
+      0x00800: 'POWERUP_L_BTN',
+      0x01000: 'ONOFF_L_BTN',
+      0x02000: 'SHFT_UP_R_BTN',
+      0x04000: 'SHFT_DN_R_BTN',
+      0x10000: 'POWERUP_R_BTN',
+      0x20000: 'ONOFF_R_BTN',
+    };
+
+    // ------------------------------------------------------------------
+    // State
+    // ------------------------------------------------------------------
+    let device = null;
+    let server = null;
+    let notifyChar = null;
+    let syncTxChar = null;
+    let lastPressed = new Set();   // for release detection
+    let logEntries = [];           // { time, type, name, value? }
+
+    // ------------------------------------------------------------------
+    // DOM
+    // ------------------------------------------------------------------
+    const btnConnect = document.getElementById('btnConnect');
+    const btnExport  = document.getElementById('btnExport');
+    const btnClear   = document.getElementById('btnClear');
+    const statusEl   = document.getElementById('status');
+    const logEl      = document.getElementById('log');
+
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
+    function now() {
+      return new Date().toISOString().slice(11, 23); // HH:MM:SS.mmm
+    }
+
+    function appendLog(text, cssClass = '') {
+      const line = document.createElement('div');
+      line.className = cssClass;
+      line.textContent = `[${now()}] ${text}`;
+      logEl.appendChild(line);
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function addEntry(entry) {
+      logEntries.push({ time: new Date().toISOString(), ...entry });
+    }
+
+    // ------------------------------------------------------------------
+    // Protobuf‑lite parser (varint + length‑delimited)
+    // ------------------------------------------------------------------
+    function readVarint(buf, offset) {
+      let result = 0, shift = 0;
+      while (true) {
+        const b = buf[offset++];
+        result |= (b & 0x7f) << shift;
+        if ((b & 0x80) === 0) break;
+        shift += 7;
+      }
+      return [result, offset];
+    }
+
+    // ------------------------------------------------------------------
+    // Decode 0x23 key‑pad message
+    // ------------------------------------------------------------------
+    function handleKeypadMessage(data) {
+      // data is a Uint8Array; first byte is 0x23
+      if (data[0] !== 0x23) return;
+
+      let offset = 1;
+
+      // Field 1: ButtonMap (varint)
+      let tag, buttonMap = 0;
+      [tag, offset] = readVarint(data, offset);
+      if ((tag & 0x7) === 0) { // wire type 0 = varint
+        [buttonMap, offset] = readVarint(data, offset);
+      }
+
+      // Inverse logic: bit 0 = pressed
+      const pressedMask = (~buttonMap) & 0xFFFFFFFF;
+
+      // Determine newly pressed / released buttons
+      const currentPressed = new Set();
+      for (const maskStr in BUTTONS) {
+        const mask = Number(maskStr);
+        if (pressedMask & mask) {
+          currentPressed.add(mask);
+          if (!lastPressed.has(mask)) {
+            const name = BUTTONS[mask];
+            appendLog(`${name} pressed`, 'pressed');
+            addEntry({ type: 'button', name, state: 'pressed' });
+          }
+        }
+      }
+      // Released
+      for (const mask of lastPressed) {
+        if (!currentPressed.has(mask)) {
+          const name = BUTTONS[mask];
+          appendLog(`${name} released`, 'released');
+          addEntry({ type: 'button', name, state: 'released' });
+        }
+      }
+      lastPressed = currentPressed;
+
+      // Field 2: AnalogButtons (nested message, length‑delimited)
+      // We only parse if there is remaining data.
+      if (offset < data.length) {
+        [tag, offset] = readVarint(data, offset);
+        if ((tag & 0x7) === 2) { // wire type 2 = length‑delimited
+          let len;
+          [len, offset] = readVarint(data, offset);
+          const end = offset + len;
+          while (offset < end) {
+            // Each RideAnalogKeyPress is itself a length‑delimited message
+            [tag, offset] = readVarint(data, offset);
+            if ((tag & 0x7) !== 2) break; // unexpected
+            let innerLen;
+            [innerLen, offset] = readVarint(data, offset);
+            const innerEnd = offset + innerLen;
+
+            let location = -1, value = 0;
+            while (offset < innerEnd) {
+              [tag, offset] = readVarint(data, offset);
+              const field = tag >> 3;
+              const wire = tag & 0x7;
+              if (field === 1 && wire === 0) {
+                [location, offset] = readVarint(data, offset);
+              } else if (field === 2 && wire === 0) {
+                // sint32 (zigzag) – but the protocol uses plain int for small values
+                let raw;
+                [raw, offset] = readVarint(data, offset);
+                // Zig‑zag decode for sint32
+                value = (raw >> 1) ^ -(raw & 1);
+              } else {
+                // Skip unknown field
+                if (wire === 0) { let _; [_ , offset] = readVarint(data, offset); }
+                else if (wire === 2) { let l; [l, offset] = readVarint(data, offset); offset += l; }
+                else break;
+              }
+            }
+
+            const side = location === 0 ? 'LEFT' : location === 1 ? 'RIGHT' : `UNK${location}`;
+            const label = `Analog ${side} (brake/steer)`;
+            appendLog(`${label}: ${value}`, 'analog');
+            addEntry({ type: 'analog', name: label, value });
+          }
+        }
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // Notification handler
+    // ------------------------------------------------------------------
+    function onNotification(event) {
+      const data = new Uint8Array(event.target.value.buffer);
+      // Ignore idle status messages 0x19 / 0x15
+      if (data[0] === 0x19 || data[0] === 0x15) return;
+      if (data[0] === 0x23) {
+        handleKeypadMessage(data);
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // Connect
+    // ------------------------------------------------------------------
+    async function connect() {
+      try {
+        statusEl.textContent = 'Requesting device…';
+        device = await navigator.bluetooth.requestDevice({
+          filters: [{ namePrefix: 'Zwift SF2' }],
+          optionalServices: [ZWIFT_SERVICE_UUID],
+        });
+
+        statusEl.textContent = `Connecting to ${device.name}…`;
+        server = await device.gatt.connect();
+
+        const service = await server.getPrimaryService(ZWIFT_SERVICE_UUID);
+        const characteristics = await service.getCharacteristics();
+
+        // Find the three characteristics we need
+        let syncRx = null, syncTx = null;
+        for (const ch of characteristics) {
+          if (ch.uuid === SYNC_RX_UUID) syncRx = ch;
+          if (ch.uuid === SYNC_TX_UUID) syncTx = ch;
+          if (ch.uuid === NOTIFY_UUID) notifyChar = ch;
+        }
+        if (!syncRx || !syncTx || !notifyChar) {
+          throw new Error('Required characteristics not found.');
+        }
+
+        // Handshake: write "RideOn" to SyncRX
+        statusEl.textContent = 'Sending RideOn handshake…';
+        const encoder = new TextEncoder();
+        await syncRx.writeValue(encoder.encode('RideOn'));
+
+        // Wait for the "RideOn" indication on SyncTX
+        syncTxChar = syncTx;
+        await new Promise((resolve, reject) => {
+          const timeout = setTimeout(() => reject(new Error('Handshake timeout')), 3000);
+          const handler = (event) => {
+            const text = new TextDecoder().decode(event.target.value);
+            if (text.includes('RideOn')) {
+              clearTimeout(timeout);
+              syncTxChar.removeEventListener('characteristicvaluechanged', handler);
+              resolve();
+            }
+          };
+          syncTxChar.addEventListener('characteristicvaluechanged', handler);
+          syncTxChar.startNotifications();
+        });
+
+        statusEl.textContent = 'Handshake complete – listening…';
+
+        // Subscribe to the main notification characteristic
+        await notifyChar.startNotifications();
+        notifyChar.addEventListener('characteristicvaluechanged', onNotification);
+
+        // Enable buttons
+        btnConnect.disabled = true;
+        btnExport.disabled = false;
+        btnClear.disabled = false;
+        appendLog('Connected and ready. Press buttons on either controller.', '');
+      } catch (err) {
+        console.error(err);
+        statusEl.textContent = `Error: ${err.message}`;
+        appendLog(`Connection error: ${err.message}`, 'error');
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // Export log as JSON file
+    // ------------------------------------------------------------------
+    function exportLog() {
+      if (logEntries.length === 0) {
+        alert('No log entries yet.');
+        return;
+      }
+      const blob = new Blob([JSON.stringify(logEntries, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `zwift_ride_log_${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    // ------------------------------------------------------------------
+    // Clear log
+    // ------------------------------------------------------------------
+    function clearLog() {
+      logEntries = [];
+      logEl.innerHTML = '';
+      lastPressed = new Set();
+      appendLog('Log cleared.', '');
+    }
+
+    // ------------------------------------------------------------------
+    // Wire up buttons
+    // ------------------------------------------------------------------
+    btnConnect.addEventListener('click', connect);
+    btnExport.addEventListener('click', exportLog);
+    btnClear.addEventListener('click', clearLog);
+  </script>
+</body>
+</html>
