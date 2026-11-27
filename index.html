@@ -6,7 +6,1409 @@
   <title>StrataFTMS Pro — Treadmill, Indoor Bike &amp; Zwift Ride Virtual Gears</title>
 
   <!-- Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" /><!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Zwift Ride &amp; BLE Controller Button Mapper — StrataFTMS</title>
+
+  <!-- Fonts: Inter & JetBrains Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    html, body {
+      background-color: #050810;
+      color: #f8fafc;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #090d18; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+
+    @keyframes pulseRing {
+      0% { box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.55); }
+      70% { box-shadow: 0 0 0 12px rgba(249, 115, 22, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(249, 115, 22, 0); }
+    }
+    .recording-pulse {
+      animation: pulseRing 1.6s infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-[#050810] text-slate-100 select-none sm:select-auto">
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed top-16 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none"></div>
+
+  <!-- ========================================================================
+       TOP BAR: BRAND, CONNECTION STATUS & SIMULATOR TOGGLE
+       ======================================================================== -->
+  <header class="sticky top-0 z-40 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 px-4 sm:px-6 py-3">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <!-- Brand -->
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-orange-500 to-amber-600 flex items-center justify-center shadow-lg shadow-orange-500/20 shrink-0">
+          <i data-lucide="gamepad-2" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <div class="font-extrabold text-base sm:text-lg tracking-tight text-white leading-none">
+            Zwift Ride <span class="text-orange-500">BLE Mapper</span>
+          </div>
+          <div class="text-[11px] font-mono text-slate-400 mt-1">
+            SEQUENTIAL CAPTURE &amp; BITMASK GENERATOR FOR STRATAFTMS
+          </div>
+        </div>
+      </div>
+
+      <!-- Connection & Mode Actions -->
+      <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+        <!-- Simulator Toggle -->
+        <button id="btn-sim-toggle" onclick="toggleSimulatorMode()" class="min-h-[44px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs sm:text-sm font-semibold text-indigo-300 flex items-center gap-2 transition">
+          <i data-lucide="cpu" class="w-4 h-4"></i>
+          <span id="sim-toggle-label">Demo Simulator: OFF</span>
+        </button>
+
+        <!-- Primary Connect / Disconnect Button -->
+        <button id="btn-ble-connect" onclick="toggleBleConnection()" class="min-h-[44px] px-4 sm:px-5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-orange-600/25 transition">
+          <i data-lucide="bluetooth" class="w-4 h-4"></i>
+          <span id="ble-connect-label">Connect Zwift Ride / BLE Controller</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ========================================================================
+       MAIN WORKSPACE GRID
+       ======================================================================== -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 flex flex-col gap-6">
+
+    <!-- Browser Compatibility Banner (Only shown if navigator.bluetooth is missing) -->
+    <div id="ble-missing-banner" class="hidden bg-amber-950/90 border border-amber-500/40 rounded-2xl p-4 flex items-start gap-3 text-amber-100 text-xs sm:text-sm">
+      <i data-lucide="alert-triangle" class="w-5 h-5 text-amber-400 shrink-0 mt-0.5"></i>
+      <div>
+        <strong>Web Bluetooth API Not Detected:</strong> On iPadOS, open this file inside the <strong>Bluefy</strong> browser app (with iPadOS Settings → Bluefy → Bluetooth enabled), or use <strong>Chrome / Edge</strong> on desktop/Android. You can also test the full wizard right now using <strong>Demo Simulator</strong> in the top bar.
+      </div>
+    </div>
+
+    <!-- ======================================================================
+         ROW 1: CONNECTION TELEMETRY, HANDSHAKE & BASELINE STATUS BAR
+         ====================================================================== -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <!-- Device & GATT Discovery Card -->
+      <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5">
+            <span id="status-dot" class="w-3 h-3 rounded-full bg-slate-600"></span>
+            <div>
+              <div id="device-name-display" class="font-bold text-sm sm:text-base text-white">No Controller Connected</div>
+              <div id="device-meta-display" class="text-xs font-mono text-slate-400">Awaiting Web Bluetooth pairing or Demo Simulator</div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button id="btn-handshake" onclick="sendZwiftRideHandshake()" disabled class="min-h-[40px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none border border-slate-700 text-xs font-mono font-bold text-sky-300 flex items-center gap-1.5 transition" title="Write RideOn [0x52, 0x69, 0x64, 0x65, 0x4f, 0x6e] to writable characteristics">
+              <i data-lucide="send" class="w-3.5 h-3.5"></i>
+              <span>Send Zwift Ride Handshake</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Discovered Services & Characteristics Summary -->
+        <div class="bg-slate-950 border border-slate-800/90 rounded-xl p-3 flex flex-col gap-2">
+          <div class="flex items-center justify-between text-[11px] font-mono text-slate-400">
+            <span>SUBSCRIBED NOTIFY CHARACTERISTICS (<span id="sub-count">0</span>)</span>
+            <span id="active-tx-uuid" class="text-orange-400 truncate max-w-[240px]">—</span>
+          </div>
+          <div id="char-pill-list" class="flex flex-wrap gap-1.5 text-[11px] font-mono text-slate-500">
+            <span>Connect a controller to discover primary services &amp; characteristics automatically.</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Baseline & Idle Packet Filter Card -->
+      <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <div class="font-bold text-sm sm:text-base text-white flex items-center gap-2">
+              <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400"></i>
+              <span>Baseline &amp; Idle Keepalive Filter</span>
+            </div>
+            <div class="text-xs text-slate-400 mt-0.5">Filters repeating keepalives (<code class="text-sky-400">0x19</code> / <code class="text-sky-400">0x15</code>) so only real button presses trigger capture.</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <button onclick="captureBaselineWindow(500)" class="min-h-[44px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-emerald-300 flex items-center justify-center gap-1.5 transition">
+            <i data-lucide="scan-line" class="w-4 h-4"></i>
+            <span>Capture Baseline</span>
+          </button>
+
+          <button id="btn-toggle-idle-filter" onclick="toggleIdleFilter()" class="min-h-[44px] px-3 rounded-xl bg-emerald-600/20 border border-emerald-500/40 text-xs font-bold text-emerald-300 flex items-center justify-center gap-1.5 transition">
+            <i data-lucide="filter" class="w-4 h-4"></i>
+            <span id="idle-filter-label">Ignore Idle: ON</span>
+          </button>
+        </div>
+
+        <div class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 font-mono text-[11px] flex items-center justify-between gap-2">
+          <span class="text-slate-400">Learned Baselines: <strong id="baseline-count" class="text-white">0</strong></span>
+          <button onclick="clearLearnedBaselines()" class="text-slate-400 hover:text-rose-400 underline">Reset Baseline</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         ROW 2: GUIDED SEQUENTIAL BUTTON WIZARD (LEFT) + LIVE STREAM & VERIFY (RIGHT)
+         ====================================================================== -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+      <!-- LEFT 7 COLS: SEQUENTIAL BUTTON CALIBRATION WIZARD -->
+      <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col gap-4 shadow-xl">
+
+        <!-- Wizard Header & Controls -->
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3.5">
+          <div>
+            <div class="text-[11px] font-mono font-bold uppercase tracking-wider text-orange-400">Step-by-Step Calibration</div>
+            <h2 class="text-lg sm:text-xl font-extrabold text-white">Sequential Button Recorder</h2>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btn-wizard-start" onclick="toggleWizardRecording()" class="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-lg transition">
+              <i data-lucide="circle-dot" class="w-4 h-4"></i>
+              <span id="wizard-start-label">Start Sequence</span>
+            </button>
+
+            <button onclick="skipCurrentWizardStep()" class="min-h-[44px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 flex items-center gap-1.5 transition">
+              <i data-lucide="skip-forward" class="w-4 h-4"></i>
+              <span>Skip</span>
+            </button>
+
+            <button onclick="resetAllRecordedMappings()" class="min-h-[44px] px-3.5 rounded-xl bg-slate-800 hover:bg-rose-950/70 border border-slate-700 hover:border-rose-500/40 text-xs font-semibold text-slate-300 hover:text-rose-300 transition">
+              Clear All
+            </button>
+          </div>
+        </div>
+
+        <!-- Active Target Prompt Banner -->
+        <div id="active-prompt-card" class="rounded-2xl border-2 border-slate-800 bg-slate-950 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition">
+          <div class="flex items-center gap-3">
+            <div id="prompt-step-badge" class="w-11 h-11 rounded-xl bg-slate-800 font-mono font-extrabold text-base text-slate-300 flex items-center justify-center shrink-0">
+              1/16
+            </div>
+            <div>
+              <div id="prompt-status-label" class="text-[11px] font-mono uppercase tracking-wider text-slate-400">Ready to Record</div>
+              <div id="prompt-target-name" class="text-base sm:text-lg font-extrabold text-white">Left D-Pad: UP</div>
+              <div id="prompt-subtext" class="text-xs text-slate-400 mt-0.5">Tap "Start Sequence" or tap any row below to record a specific button.</div>
+            </div>
+          </div>
+
+          <!-- Simulator Virtual Button Press (Shown when Demo Simulator is ON) -->
+          <button id="btn-sim-fire-button" onclick="simulateCurrentTargetButtonPress()" class="hidden min-h-[44px] px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shrink-0 shadow-lg transition">
+            Simulate Press
+          </button>
+        </div>
+
+        <!-- Progress Bar -->
+        <div class="flex items-center gap-3">
+          <div class="flex-1 h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+            <div id="wizard-progress-bar" class="h-full bg-gradient-to-r from-orange-500 to-emerald-500 transition-all duration-300" style="width: 0%"></div>
+          </div>
+          <span id="wizard-progress-text" class="font-mono text-xs font-bold text-slate-300 shrink-0">0 / 16 Mapped</span>
+        </div>
+
+        <!-- Add Custom Button Row -->
+        <form onsubmit="addCustomButtonRow(event)" class="flex items-center gap-2">
+          <input id="custom-button-input" type="text" placeholder="Add custom button label (e.g., Right: Hood Top Button)..." class="flex-1 min-h-[42px] bg-slate-950 border border-slate-800 focus:border-orange-500 rounded-xl px-3.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none" />
+          <button type="submit" class="min-h-[42px] px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-orange-400 flex items-center gap-1.5 shrink-0 transition">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>Add Button</span>
+          </button>
+        </form>
+
+        <!-- Sequential Button Checklist -->
+        <div id="button-sequence-list" class="flex flex-col gap-2 max-h-[520px] overflow-y-auto pr-1"></div>
+      </div>
+
+      <!-- RIGHT 5 COLS: LIVE VERIFICATION + RAW PACKET STREAM MONITOR -->
+      <div class="lg:col-span-5 flex flex-col gap-6">
+
+        <!-- Live Verification Test Panel -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col gap-3.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <i data-lucide="check-circle-2" class="w-5 h-5 text-emerald-400"></i>
+              <h3 class="font-bold text-base text-white">Live Verification Test</h3>
+            </div>
+            <button id="btn-verify-mode" onclick="toggleVerifyMode()" class="min-h-[38px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-emerald-300 transition">
+              Test Mapped Buttons
+            </button>
+          </div>
+
+          <div id="verify-display-box" class="rounded-xl bg-slate-950 border border-slate-800 p-4 text-center flex flex-col items-center justify-center min-h-[104px] transition">
+            <div class="text-[11px] font-mono uppercase text-slate-500">Recognized Controller Input</div>
+            <div id="verify-recognized-name" class="text-xl sm:text-2xl font-black text-slate-400 mt-1">Waiting for input...</div>
+            <div id="verify-recognized-detail" class="text-xs font-mono text-slate-500 mt-1">Record buttons on the left, then press any button on your controller</div>
+          </div>
+        </div>
+
+        <!-- Last Captured Packet Inspector -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col gap-3">
+          <div class="flex items-center justify-between">
+            <h3 class="font-bold text-sm text-white flex items-center gap-2">
+              <i data-lucide="binary" class="w-4 h-4 text-sky-400"></i>
+              <span>Latest Active Packet Breakdown</span>
+            </h3>
+            <span id="last-pkt-time" class="font-mono text-[11px] text-slate-500">—</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 font-mono text-xs">
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5">
+              <div class="text-[10px] text-slate-500">HEX PAYLOAD</div>
+              <div id="inspector-hex" class="text-orange-400 font-bold mt-0.5 break-all">—</div>
+            </div>
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5">
+              <div class="text-[10px] text-slate-500">CHANGED BYTE / BITMASK</div>
+              <div id="inspector-diff" class="text-emerald-400 font-bold mt-0.5 break-all">—</div>
+            </div>
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5 col-span-2">
+              <div class="text-[10px] text-slate-500">BYTE ARRAY &amp; 32-BIT MASK</div>
+              <div id="inspector-bytes" class="text-sky-300 font-semibold mt-0.5 break-all">—</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Raw Packet Stream Monitor -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden flex flex-col flex-1 min-h-[280px]">
+          <div class="px-4 py-3 bg-slate-950/90 border-b border-slate-800 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <i data-lucide="terminal" class="w-4 h-4 text-amber-400"></i>
+              <span class="font-bold text-xs uppercase tracking-wider text-slate-200">Raw Packet Stream</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="stream-counter" class="font-mono text-[11px] text-slate-400">0 pkts</span>
+              <button onclick="clearPacketStream()" class="text-xs text-slate-400 hover:text-white px-2.5 py-1 rounded bg-slate-800">Clear</button>
+            </div>
+          </div>
+
+          <div id="raw-packet-stream" class="p-3 font-mono text-[11px] leading-relaxed overflow-y-auto flex-1 max-h-[340px] space-y-1.5 bg-slate-950/60">
+            <div class="text-slate-500">[READY] Connect Zwift Ride / BLE Controller or toggle Demo Simulator to inspect packets.</div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         ROW 3: EXPORTABLE MAPPING CONFIG FOR STRATAFTMS (JSON & JS MODULE)
+         ====================================================================== -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-6 flex flex-col gap-4 shadow-xl mb-8">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+        <div>
+          <div class="text-[11px] font-mono font-bold uppercase tracking-wider text-orange-400">StrataFTMS Integration Output</div>
+          <h2 class="text-lg sm:text-xl font-extrabold text-white">Exportable Controller Mapping Config</h2>
+          <p class="text-xs text-slate-400 mt-0.5">Contains Service/Characteristic UUIDs, baseline idle signatures, hex signatures, changed byte indices, and bitmasks.</p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="copyExportOutput('json')" class="min-h-[44px] px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs sm:text-sm font-bold text-sky-300 flex items-center gap-2 transition">
+            <i data-lucide="copy" class="w-4 h-4"></i>
+            <span>Copy JSON</span>
+          </button>
+
+          <button onclick="copyExportOutput('js')" class="min-h-[44px] px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs sm:text-sm font-bold text-emerald-300 flex items-center gap-2 transition">
+            <i data-lucide="code-2" class="w-4 h-4"></i>
+            <span>Copy JS Config</span>
+          </button>
+
+          <button onclick="downloadMappingJson()" class="min-h-[44px] px-4 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-lg transition">
+            <i data-lucide="download" class="w-4 h-4"></i>
+            <span>Download mapping.json</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Format Tabs -->
+      <div class="flex items-center gap-2">
+        <button id="tab-export-json" onclick="setExportTab('json')" class="min-h-[38px] px-4 rounded-lg bg-orange-600 text-white font-mono text-xs font-bold transition">
+          mapping.json
+        </button>
+        <button id="tab-export-js" onclick="setExportTab('js')" class="min-h-[38px] px-4 rounded-lg bg-slate-800 text-slate-300 hover:text-white font-mono text-xs font-bold transition">
+          strataftms-controller-map.js
+        </button>
+      </div>
+
+      <textarea id="export-output-textarea" readonly rows="14" class="w-full bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-xs text-slate-200 leading-relaxed focus:outline-none focus:border-orange-500"></textarea>
+    </section>
+
+  </main>
+
+  <script>
+    /**
+     * ============================================================================
+     * ZWIFT RIDE & BLE CONTROLLER SEQUENTIAL BUTTON MAPPER
+     * Compatible with Desktop Chrome/Edge and Bluefy on iPadOS
+     * ============================================================================
+     */
+
+    const ZWIFT_RIDE_SERVICE_PRIMARY = '00000001-19ca-4651-86e5-fa29dcdd09d1';
+    const ZWIFT_RIDE_SERVICE_LEGACY  = '0000fc82-0000-1000-8000-00805f9b34fb';
+    const ZWIFT_RIDE_TX_CHAR         = '00000002-19ca-4651-86e5-fa29dcdd09d1';
+    const ZWIFT_RIDE_RX_CHAR         = '00000003-19ca-4651-86e5-fa29dcdd09d1';
+    const ZWIFT_RIDE_IND_CHAR        = '00000004-19ca-4651-86e5-fa29dcdd09d1';
+    const RIDE_ON_HANDSHAKE          = new Uint8Array([0x52, 0x69, 0x64, 0x65, 0x4f, 0x6e]); // "RideOn"
+
+    const DEFAULT_BUTTON_SEQUENCE = [
+      { id: 'left_dpad_up',      label: 'Left D-Pad: UP',               strataAction: 'realism_up' },
+      { id: 'left_dpad_down',    label: 'Left D-Pad: DOWN',             strataAction: 'realism_down' },
+      { id: 'left_dpad_left',    label: 'Left D-Pad: LEFT',             strataAction: 'view_prev' },
+      { id: 'left_dpad_right',   label: 'Left D-Pad: RIGHT',            strataAction: 'view_next' },
+      { id: 'left_a',            label: 'Left: A Button',               strataAction: 'toggle_start' },
+      { id: 'left_b',            label: 'Left: B Button',               strataAction: 'gear_neutral' },
+      { id: 'left_z',            label: 'Left: Z / PowerUp Button',     strataAction: 'powerup' },
+      { id: 'left_shift_down',   label: 'Left: Shift Down (Inner Paddle)', strataAction: 'gear_down' },
+      { id: 'left_shift_up',     label: 'Left: Shift Up (Outer Paddle)',   strataAction: 'gear_up' },
+      { id: 'left_brake',        label: 'Left: Brake / Front Trigger',  strataAction: 'brake_front' },
+      { id: 'right_y',           label: 'Right: Y Button',              strataAction: 'lap_split' },
+      { id: 'right_x',           label: 'Right: X Button',              strataAction: 'toggle_follow' },
+      { id: 'right_z',           label: 'Right: Z / Menu Button',       strataAction: 'toggle_hud' },
+      { id: 'right_shift_down',  label: 'Right: Shift Down (Inner Paddle)', strataAction: 'gear_down' },
+      { id: 'right_shift_up',    label: 'Right: Shift Up (Outer Paddle)',   strataAction: 'gear_up' },
+      { id: 'right_brake',       label: 'Right: Brake / Rear Trigger',  strataAction: 'brake_rear' }
+    ];
+
+    const state = {
+      connected: false,
+      simMode: false,
+      simInterval: null,
+      device: null,
+      server: null,
+      discoveredServices: [],
+      notifyCharacteristics: [],
+      writeCharacteristics: [],
+      lastActiveCharUuid: null,
+
+      // Baseline & idle filtering
+      ignoreIdle: true,
+      capturingBaseline: false,
+      baselineSignatures: new Map(), // key: `${charUuid}|${hex}` -> { charUuid, hex, bytes }
+      packetCount: 0,
+
+      // Sequential Wizard State
+      buttons: DEFAULT_BUTTON_SEQUENCE.map(b => ({ ...b, capture: null })),
+      currentIndex: 0,
+      isRecording: false,
+      debounceUntil: 0,
+      verifyMode: false,
+      exportTab: 'json'
+    };
+
+    // ============================================================================
+    // 1. INITIALIZATION & SAFE ERROR FORMATTING (BLUEFY + CHROME COMPATIBLE)
+    // ============================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+      if (!navigator.bluetooth) {
+        document.getElementById('ble-missing-banner').classList.remove('hidden');
+      }
+      renderButtonSequenceList();
+      updateWizardPromptUI();
+      refreshExportOutput();
+    });
+
+    /**
+     * Never returns "undefined" — safely formats Bluefy plain-object rejections,
+     * DOMExceptions, strings, or empty rejections.
+     */
+    function formatBleError(err) {
+      if (!navigator.bluetooth && !state.simMode) {
+        return 'Web Bluetooth API is unavailable in this browser (use Bluefy on iPadOS or Chrome/Edge).';
+      }
+      if (err === undefined || err === null) {
+        return 'Bluetooth operation rejected with an empty error (check iPadOS Settings → Bluefy → Bluetooth permission, or ensure controller is awake).';
+      }
+      if (typeof err === 'string') {
+        return err.trim() || 'Empty error string returned by Bluetooth stack.';
+      }
+      if (err instanceof Error) {
+        const name = err.name && err.name !== 'Error' ? `${err.name}: ` : '';
+        const msg = err.message || String(err);
+        return `${name}${msg}`;
+      }
+      if (typeof err === 'object') {
+        if (err.message) return `${err.name ? err.name + ': ' : ''}${err.message}`;
+        if (err.error) return formatBleError(err.error);
+        try {
+          const props = Object.getOwnPropertyNames(err);
+          if (props.length > 0) {
+            const serialized = JSON.stringify(err, props);
+            if (serialized && serialized !== '{}') return serialized;
+          }
+        } catch (_) {}
+      }
+      return String(err) || 'Unknown Bluetooth error';
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const styles = {
+        info: 'bg-slate-900 border-sky-500/50 text-sky-100',
+        success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-100',
+        warn: 'bg-amber-950/95 border-amber-500/50 text-amber-100',
+        error: 'bg-rose-950/95 border-rose-500/50 text-rose-100'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-2xl text-xs sm:text-sm font-medium flex items-center justify-between gap-3 ${styles[type] || styles.info}`;
+      el.innerHTML = `<span>${escapeHtml(message)}</span><button onclick="this.parentElement.remove()" class="opacity-70 hover:opacity-100 px-1">✕</button>`;
+      container.appendChild(el);
+      setTimeout(() => { if (el.parentElement) el.remove(); }, 4500);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // ============================================================================
+    // 2. WEB BLUETOOTH CONNECTION & FULL GATT SERVICE DISCOVERY
+    // ============================================================================
+    async function toggleBleConnection() {
+      if (state.connected && state.device) {
+        try {
+          if (state.device.gatt && state.device.gatt.connected) {
+            state.device.gatt.disconnect();
+          }
+        } catch (_) {}
+        handleDisconnected();
+        return;
+      }
+
+      if (!navigator.bluetooth) {
+        showToast('Web Bluetooth not available here. Enable Demo Simulator or open in Bluefy / Chrome.', 'error');
+        return;
+      }
+
+      try {
+        logStream('SYS', 'Requesting Bluetooth device...');
+        let device = null;
+
+        // Try Zwift Ride service/name filter first, then cleanly fall back to acceptAllDevices
+        // for broad compatibility across Bluefy on iPadOS and desktop Chrome/Edge.
+        try {
+          device = await navigator.bluetooth.requestDevice({
+            filters: [
+              { namePrefix: 'Zwift' },
+              { services: [ZWIFT_RIDE_SERVICE_PRIMARY] },
+              { services: [ZWIFT_RIDE_SERVICE_LEGACY] }
+            ],
+            optionalServices: [
+              ZWIFT_RIDE_SERVICE_PRIMARY,
+              ZWIFT_RIDE_SERVICE_LEGACY,
+              '00001812-0000-1000-8000-00805f9b34fb', // HID
+              '0000180f-0000-1000-8000-00805f9b34fb', // Battery
+              '0000180a-0000-1000-8000-00805f9b34fb'  // Device Info
+            ]
+          });
+        } catch (filterErr) {
+          // If user explicitly cancelled the picker, stop here
+          if (filterErr && (filterErr.name === 'NotFoundError' || String(filterErr.message || '').toLowerCase().includes('cancel'))) {
+            logStream('SYS', 'Device selection cancelled by user.');
+            return;
+          }
+          // Fallback to acceptAllDevices for controllers with custom/unadvertised service UUIDs
+          logStream('SYS', 'Retrying scan with acceptAllDevices fallback...');
+          device = await navigator.bluetooth.requestDevice({
+            acceptAllDevices: true,
+            optionalServices: [
+              ZWIFT_RIDE_SERVICE_PRIMARY,
+              ZWIFT_RIDE_SERVICE_LEGACY,
+              '00001812-0000-1000-8000-00805f9b34fb',
+              '0000180f-0000-1000-8000-00805f9b34fb'
+            ]
+          });
+        }
+
+        if (!device) return;
+
+        // Turn off Demo Simulator if active
+        if (state.simMode) toggleSimulatorMode();
+
+        state.device = device;
+        device.addEventListener('gattserverdisconnected', handleDisconnected);
+
+        logStream('SYS', `Connecting GATT to ${device.name || device.id || 'BLE Device'}...`);
+        const server = await device.gatt.connect();
+        state.server = server;
+
+        await discoverAllServicesAndCharacteristics(server);
+
+        state.connected = true;
+        updateConnectionUI(true, device.name || 'Zwift Ride Controller');
+
+        // Automatically send Zwift Ride "RideOn" handshake if writable characteristic found
+        await sendZwiftRideHandshake(true);
+
+        // Automatically capture 600ms baseline so idle keepalives (0x19 / 0x15) are learned immediately
+        await captureBaselineWindow(600);
+
+        showToast(`Connected to ${device.name || 'BLE Controller'}!`, 'success');
+      } catch (err) {
+        const msg = formatBleError(err);
+        logStream('ERR', msg);
+        showToast(msg, 'error');
+      }
+    }
+
+    async function discoverAllServicesAndCharacteristics(server) {
+      state.discoveredServices = [];
+      state.notifyCharacteristics = [];
+      state.writeCharacteristics = [];
+
+      let services = [];
+      try {
+        services = await server.getPrimaryServices();
+      } catch (_) {
+        // Fallback for browsers requiring explicit service lookup
+        for (const uuid of [ZWIFT_RIDE_SERVICE_PRIMARY, ZWIFT_RIDE_SERVICE_LEGACY]) {
+          try {
+            const svc = await server.getPrimaryService(uuid);
+            if (svc) services.push(svc);
+          } catch (_) {}
+        }
+      }
+
+      for (const svc of services) {
+        state.discoveredServices.push(svc.uuid);
+        let chars = [];
+        try {
+          chars = await svc.getCharacteristics();
+        } catch (err) {
+          logStream('WARN', `Could not read chars for service ${shortUuid(svc.uuid)}: ${formatBleError(err)}`);
+          continue;
+        }
+
+        for (const ch of chars) {
+          const props = ch.properties || {};
+          if (props.notify || props.indicate) {
+            try {
+              await ch.startNotifications();
+              ch.addEventListener('characteristicvaluechanged', onCharacteristicNotification);
+              state.notifyCharacteristics.push(ch);
+              logStream('SUB', `Subscribed to ${shortUuid(ch.uuid)} (${props.notify ? 'notify' : 'indicate'})`);
+            } catch (subErr) {
+              logStream('WARN', `Notify failed on ${shortUuid(ch.uuid)}: ${formatBleError(subErr)}`);
+            }
+          }
+          if (props.write || props.writeWithoutResponse) {
+            state.writeCharacteristics.push(ch);
+          }
+        }
+      }
+
+      renderCharacteristicPills();
+    }
+
+    async function sendZwiftRideHandshake(silent = false) {
+      if (state.simMode) {
+        logStream('TX', 'Simulated RideOn handshake [52 69 64 65 4F 6E]');
+        if (!silent) showToast('Sent simulated RideOn handshake.', 'info');
+        return;
+      }
+
+      if (!state.connected || state.writeCharacteristics.length === 0) {
+        if (!silent) showToast('No writable BLE characteristic available for handshake.', 'warn');
+        return;
+      }
+
+      // Prioritize Zwift Ride control characteristic 00000003-..., otherwise try all writable chars
+      const prioritized = [
+        ...state.writeCharacteristics.filter(c => c.uuid.toLowerCase() === ZWIFT_RIDE_RX_CHAR),
+        ...state.writeCharacteristics.filter(c => c.uuid.toLowerCase() !== ZWIFT_RIDE_RX_CHAR)
+      ];
+
+      let sentCount = 0;
+      for (const ch of prioritized) {
+        try {
+          if (ch.properties.writeWithoutResponse && ch.writeValueWithoutResponse) {
+            await ch.writeValueWithoutResponse(RIDE_ON_HANDSHAKE);
+          } else if (ch.writeValue) {
+            await ch.writeValue(RIDE_ON_HANDSHAKE);
+          }
+          sentCount++;
+          logStream('TX', `Sent RideOn handshake to ${shortUuid(ch.uuid)} → 52 69 64 65 4F 6E`);
+          break; // Stop once accepted by the control characteristic
+        } catch (err) {
+          logStream('WARN', `Handshake write skipped on ${shortUuid(ch.uuid)}: ${formatBleError(err)}`);
+        }
+      }
+
+      if (!silent) {
+        if (sentCount > 0) showToast('Zwift Ride "RideOn" handshake sent!', 'success');
+        else showToast('Controller did not accept RideOn write (may not require handshake).', 'warn');
+      }
+    }
+
+    function handleDisconnected() {
+      state.connected = false;
+      state.device = null;
+      state.server = null;
+      state.notifyCharacteristics = [];
+      state.writeCharacteristics = [];
+      updateConnectionUI(false);
+      renderCharacteristicPills();
+      logStream('SYS', 'BLE Controller disconnected.');
+      showToast('Controller disconnected.', 'warn');
+    }
+
+    function updateConnectionUI(isConnected, name = '') {
+      const dot = document.getElementById('status-dot');
+      const nameEl = document.getElementById('device-name-display');
+      const metaEl = document.getElementById('device-meta-display');
+      const btn = document.getElementById('btn-ble-connect');
+      const btnLabel = document.getElementById('ble-connect-label');
+      const hsBtn = document.getElementById('btn-handshake');
+
+      if (isConnected) {
+        dot.className = 'w-3 h-3 rounded-full bg-emerald-400 animate-pulse';
+        nameEl.textContent = name;
+        metaEl.textContent = `${state.discoveredServices.length} Service(s) • ${state.notifyCharacteristics.length} Notify • ${state.writeCharacteristics.length} Write`;
+        btn.className = 'min-h-[44px] px-4 sm:px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-lg transition';
+        btnLabel.textContent = 'Disconnect Controller';
+        hsBtn.disabled = false;
+      } else if (state.simMode) {
+        dot.className = 'w-3 h-3 rounded-full bg-indigo-400 animate-pulse';
+        nameEl.textContent = 'Demo Simulator (Virtual Zwift Ride)';
+        metaEl.textContent = `Simulated Service ${shortUuid(ZWIFT_RIDE_SERVICE_PRIMARY)} • Keepalive 0x19 active`;
+        btn.className = 'min-h-[44px] px-4 sm:px-5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-lg transition';
+        btnLabel.textContent = 'Connect Zwift Ride / BLE Controller';
+        hsBtn.disabled = false;
+      } else {
+        dot.className = 'w-3 h-3 rounded-full bg-slate-600';
+        nameEl.textContent = 'No Controller Connected';
+        metaEl.textContent = 'Awaiting Web Bluetooth pairing or Demo Simulator';
+        btn.className = 'min-h-[44px] px-4 sm:px-5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-lg transition';
+        btnLabel.textContent = 'Connect Zwift Ride / BLE Controller';
+        hsBtn.disabled = true;
+      }
+    }
+
+    function renderCharacteristicPills() {
+      const container = document.getElementById('char-pill-list');
+      const countEl = document.getElementById('sub-count');
+      countEl.textContent = state.notifyCharacteristics.length;
+
+      if (state.simMode) {
+        countEl.textContent = '1';
+        container.innerHTML = `<span class="px-2 py-0.5 rounded bg-indigo-500/20 border border-indigo-500/40 text-indigo-300">NOTIFY ${ZWIFT_RIDE_TX_CHAR}</span>`;
+        return;
+      }
+
+      if (state.notifyCharacteristics.length === 0) {
+        container.innerHTML = '<span>Connect a controller to discover primary services &amp; characteristics automatically.</span>';
+        return;
+      }
+
+      container.innerHTML = state.notifyCharacteristics.map(ch => {
+        const isZwiftTx = ch.uuid.toLowerCase() === ZWIFT_RIDE_TX_CHAR;
+        return `<span class="px-2 py-0.5 rounded ${isZwiftTx ? 'bg-orange-500/20 border border-orange-500/40 text-orange-300' : 'bg-slate-900 border border-slate-700 text-slate-300'}">${shortUuid(ch.uuid)}</span>`;
+      }).join('');
+    }
+
+    function shortUuid(uuid) {
+      if (!uuid) return '—';
+      const u = uuid.toLowerCase();
+      if (u.endsWith('-0000-1000-8000-00805f9b34fb')) {
+        return '0x' + u.slice(4, 8).toUpperCase();
+      }
+      return u;
+    }
+
+    // ============================================================================
+    // 3. PACKET DECODING, BASELINE FILTERING & DIFF ENGINE
+    // ============================================================================
+    function onCharacteristicNotification(event) {
+      const charUuid = event.target.uuid.toLowerCase();
+      const dv = event.target.value;
+      if (!dv || dv.byteLength === 0) return;
+      const bytes = Array.from(new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength));
+      processIncomingPacket(charUuid, bytes);
+    }
+
+    function processIncomingPacket(charUuid, bytes) {
+      state.packetCount++;
+      document.getElementById('stream-counter').textContent = `${state.packetCount} pkts`;
+
+      const hex = bytesToHex(bytes);
+      const sigKey = `${charUuid}|${hex}`;
+
+      // 1. If actively sampling baseline, record this packet signature as idle
+      if (state.capturingBaseline) {
+        state.baselineSignatures.set(sigKey, { charUuid, hex, bytes: [...bytes] });
+        document.getElementById('baseline-count').textContent = state.baselineSignatures.size;
+        return;
+      }
+
+      // 2. Auto-learn common Zwift Ride keepalive opcodes (0x15 / 0x19) if single-byte or unchanged idle
+      const isKnownKeepaliveOpcode = (bytes.length === 1 && (bytes[0] === 0x15 || bytes[0] === 0x19));
+      if (isKnownKeepaliveOpcode && !state.baselineSignatures.has(sigKey)) {
+        state.baselineSignatures.set(sigKey, { charUuid, hex, bytes: [...bytes] });
+        document.getElementById('baseline-count').textContent = state.baselineSignatures.size;
+      }
+
+      const isBaselineIdle = state.baselineSignatures.has(sigKey);
+      if (state.ignoreIdle && isBaselineIdle) {
+        return; // Silently drop idle/heartbeat frame
+      }
+
+      // 3. Compute diff against closest baseline packet on same characteristic
+      const diff = computePacketDiff(charUuid, bytes);
+      state.lastActiveCharUuid = charUuid;
+      document.getElementById('active-tx-uuid').textContent = shortUuid(charUuid);
+
+      // Update Inspector Card
+      document.getElementById('last-pkt-time').textContent = new Date().toTimeString().split(' ')[0];
+      document.getElementById('inspector-hex').textContent = hex;
+      document.getElementById('inspector-bytes').textContent = `[${bytes.join(', ')}] • u32: 0x${diff.uint32Hex}`;
+      document.getElementById('inspector-diff').textContent = diff.summary;
+
+      // Append to Raw Packet Stream
+      logStream('RX', `${shortUuid(charUuid)} | ${hex} | ${diff.summary}`);
+
+      // 4. Live Verification Mode check
+      if (state.verifyMode) {
+        verifyIncomingPacket(charUuid, hex, bytes, diff);
+      }
+
+      // 5. Guided Sequential Button Recorder check
+      if (state.isRecording && Date.now() >= state.debounceUntil) {
+        recordButtonCapture(charUuid, hex, bytes, diff);
+      }
+    }
+
+    function computePacketDiff(charUuid, bytes) {
+      // Find a baseline packet for the same characteristic (prefer matching opcode bytes[0])
+      let baseBytes = null;
+      for (const entry of state.baselineSignatures.values()) {
+        if (entry.charUuid === charUuid) {
+          if (entry.bytes[0] === bytes[0]) {
+            baseBytes = entry.bytes;
+            break;
+          }
+          if (!baseBytes) baseBytes = entry.bytes;
+        }
+      }
+
+      // Build 32-bit little-endian integer view (bytes 1..4 or 0..3) for bitmask clarity
+      const offset = bytes.length >= 5 ? 1 : 0;
+      const u32 = ((bytes[offset] || 0) | ((bytes[offset + 1] || 0) << 8) | ((bytes[offset + 2] || 0) << 16) | ((bytes[offset + 3] || 0) << 24)) >>> 0;
+      const uint32Hex = u32.toString(16).padStart(8, '0').toUpperCase();
+
+      const changedIndices = [];
+      const changedMasks = [];
+
+      if (baseBytes) {
+        const maxLen = Math.max(baseBytes.length, bytes.length);
+        for (let i = 0; i < maxLen; i++) {
+          const bNew = bytes[i] ?? 0;
+          const bOld = baseBytes[i] ?? 0;
+          const xorMask = bNew ^ bOld;
+          if (xorMask !== 0) {
+            changedIndices.push(i);
+            changedMasks.push({
+              byteIndex: i,
+              baselineByte: bOld,
+              pressedByte: bNew,
+              xorMask: xorMask,
+              xorHex: '0x' + xorMask.toString(16).padStart(2, '0').toUpperCase(),
+              bits: getSetBits(xorMask)
+            });
+          }
+        }
+      } else {
+        // No baseline yet: report non-zero payload bytes after opcode
+        for (let i = 0; i < bytes.length; i++) {
+          if (bytes[i] !== 0) {
+            changedIndices.push(i);
+            changedMasks.push({
+              byteIndex: i,
+              baselineByte: 0,
+              pressedByte: bytes[i],
+              xorMask: bytes[i],
+              xorHex: '0x' + bytes[i].toString(16).padStart(2, '0').toUpperCase(),
+              bits: getSetBits(bytes[i])
+            });
+          }
+        }
+      }
+
+      const summary = changedMasks.length > 0
+        ? changedMasks.map(m => `Byte[${m.byteIndex}] XOR ${m.xorHex} (Bit ${m.bits.join(',')})`).join(' | ')
+        : `Exact Hex Signature (${bytesToHex(bytes)})`;
+
+      return {
+        uint32: u32,
+        uint32Hex,
+        changedIndices,
+        changedMasks,
+        summary
+      };
+    }
+
+    function getSetBits(byteVal) {
+      const bits = [];
+      for (let b = 0; b < 8; b++) {
+        if ((byteVal >> b) & 1) bits.push(b);
+      }
+      return bits;
+    }
+
+    function bytesToHex(bytes) {
+      return bytes.map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
+    }
+
+    function captureBaselineWindow(durationMs = 500) {
+      return new Promise(resolve => {
+        state.capturingBaseline = true;
+        logStream('SYS', `Sampling baseline idle packets for ${durationMs}ms (do not press buttons)...`);
+        setTimeout(() => {
+          state.capturingBaseline = false;
+          document.getElementById('baseline-count').textContent = state.baselineSignatures.size;
+          logStream('SYS', `Baseline capture complete (${state.baselineSignatures.size} idle signature(s) stored).`);
+          resolve();
+        }, durationMs);
+      });
+    }
+
+    function toggleIdleFilter() {
+      state.ignoreIdle = !state.ignoreIdle;
+      const btn = document.getElementById('btn-toggle-idle-filter');
+      const lbl = document.getElementById('idle-filter-label');
+      if (state.ignoreIdle) {
+        btn.className = 'min-h-[44px] px-3 rounded-xl bg-emerald-600/20 border border-emerald-500/40 text-xs font-bold text-emerald-300 flex items-center justify-center gap-1.5 transition';
+        lbl.textContent = 'Ignore Idle: ON';
+      } else {
+        btn.className = 'min-h-[44px] px-3 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 flex items-center justify-center gap-1.5 transition';
+        lbl.textContent = 'Ignore Idle: OFF';
+      }
+    }
+
+    function clearLearnedBaselines() {
+      state.baselineSignatures.clear();
+      document.getElementById('baseline-count').textContent = '0';
+      showToast('Baseline signatures cleared.', 'info');
+    }
+
+    function logStream(tag, text) {
+      const box = document.getElementById('raw-packet-stream');
+      if (!box) return;
+      const now = new Date();
+      const ts = now.toTimeString().split(' ')[0] + '.' + String(now.getMilliseconds()).padStart(3, '0');
+      const colors = {
+        RX: 'text-sky-400',
+        TX: 'text-amber-400',
+        SUB: 'text-emerald-400',
+        ERR: 'text-rose-400',
+        WARN: 'text-amber-300',
+        SYS: 'text-purple-400'
+      };
+      const row = document.createElement('div');
+      row.innerHTML = `<span class="text-slate-500">[${ts}]</span> <span class="font-bold ${colors[tag] || 'text-slate-300'}">${tag}</span> <span class="text-slate-200">${escapeHtml(text)}</span>`;
+      box.appendChild(row);
+      while (box.children.length > 90) box.removeChild(box.firstChild);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function clearPacketStream() {
+      state.packetCount = 0;
+      document.getElementById('stream-counter').textContent = '0 pkts';
+      document.getElementById('raw-packet-stream').innerHTML = '<div class="text-slate-500">[CLEARED] Waiting for incoming packets...</div>';
+    }
+
+    // ============================================================================
+    // 4. GUIDED SEQUENTIAL BUTTON CALIBRATION WIZARD
+    // ============================================================================
+    async function toggleWizardRecording() {
+      if (state.isRecording) {
+        stopWizardRecording();
+        return;
+      }
+
+      if (!state.connected && !state.simMode) {
+        showToast('Connect your Zwift Ride / BLE Controller first (or enable Demo Simulator).', 'warn');
+        return;
+      }
+
+      // If all buttons are already mapped, restart from index 0
+      if (state.currentIndex >= state.buttons.length) {
+        state.currentIndex = 0;
+      }
+
+      // Turn off verify mode while recording
+      if (state.verifyMode) toggleVerifyMode();
+
+      state.isRecording = true;
+      updateWizardPromptUI();
+
+      // Sample 450ms baseline first so keepalive frames don't trigger step 1
+      await captureBaselineWindow(450);
+      state.debounceUntil = Date.now() + 100;
+      updateWizardPromptUI();
+    }
+
+    function stopWizardRecording() {
+      state.isRecording = false;
+      updateWizardPromptUI();
+    }
+
+    function selectWizardStep(index) {
+      state.currentIndex = Math.max(0, Math.min(state.buttons.length - 1, index));
+      if (!state.isRecording && (state.connected || state.simMode)) {
+        toggleWizardRecording();
+      } else {
+        updateWizardPromptUI();
+        renderButtonSequenceList();
+      }
+    }
+
+    function skipCurrentWizardStep() {
+      if (state.currentIndex < state.buttons.length - 1) {
+        state.currentIndex++;
+      } else {
+        stopWizardRecording();
+        showToast('Reached end of button sequence.', 'info');
+      }
+      updateWizardPromptUI();
+      renderButtonSequenceList();
+    }
+
+    function recordButtonCapture(charUuid, hex, bytes, diff) {
+      const target = state.buttons[state.currentIndex];
+      if (!target) return;
+
+      target.capture = {
+        characteristicUuid: charUuid,
+        hex: hex,
+        bytes: [...bytes],
+        changedByteIndices: diff.changedIndices,
+        bitmasks: diff.changedMasks,
+        uint32Hex: diff.uint32Hex,
+        summary: diff.summary,
+        recordedAt: new Date().toISOString()
+      };
+
+      // 650ms debounce prevents button-release packets from overwriting the next button
+      state.debounceUntil = Date.now() + 650;
+
+      showToast(`Captured "${target.label}" → ${diff.summary}`, 'success');
+      renderButtonSequenceList();
+      refreshExportOutput();
+
+      // Advance to next unmapped button or next sequential index
+      if (state.currentIndex < state.buttons.length - 1) {
+        state.currentIndex++;
+        updateWizardPromptUI();
+      } else {
+        stopWizardRecording();
+        showToast('All buttons in sequence recorded! Copy or download your config below.', 'success');
+      }
+    }
+
+    function updateWizardPromptUI() {
+      const card = document.getElementById('active-prompt-card');
+      const badge = document.getElementById('prompt-step-badge');
+      const statusLbl = document.getElementById('prompt-status-label');
+      const targetName = document.getElementById('prompt-target-name');
+      const subtext = document.getElementById('prompt-subtext');
+      const startBtn = document.getElementById('btn-wizard-start');
+      const startLbl = document.getElementById('wizard-start-label');
+      const simBtn = document.getElementById('btn-sim-fire-button');
+
+      const total = state.buttons.length;
+      const mappedCount = state.buttons.filter(b => b.capture !== null).length;
+      const pct = total > 0 ? Math.round((mappedCount / total) * 100) : 0;
+
+      document.getElementById('wizard-progress-bar').style.width = `${pct}%`;
+      document.getElementById('wizard-progress-text').textContent = `${mappedCount} / ${total} Mapped`;
+
+      const currentBtn = state.buttons[state.currentIndex] || state.buttons[0];
+      badge.textContent = `${state.currentIndex + 1}/${total}`;
+      targetName.textContent = currentBtn ? currentBtn.label : 'Sequence Complete';
+
+      if (state.simMode && currentBtn) {
+        simBtn.classList.remove('hidden');
+      } else {
+        simBtn.classList.add('hidden');
+      }
+
+      if (state.isRecording && currentBtn) {
+        card.className = 'rounded-2xl border-2 border-orange-500 bg-orange-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 recording-pulse transition';
+        badge.className = 'w-11 h-11 rounded-xl bg-orange-600 font-mono font-extrabold text-base text-white flex items-center justify-center shrink-0';
+        statusLbl.textContent = state.capturingBaseline ? 'Sampling Baseline...' : '● Listening for Press';
+        statusLbl.className = 'text-[11px] font-mono font-bold uppercase tracking-wider text-orange-400';
+        subtext.textContent = `Press and release "${currentBtn.label}" now...`;
+        startBtn.className = 'min-h-[44px] px-4 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-lg transition';
+        startLbl.textContent = 'Pause Recording';
+      } else {
+        card.className = 'rounded-2xl border-2 border-slate-800 bg-slate-950 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition';
+        badge.className = 'w-11 h-11 rounded-xl bg-slate-800 font-mono font-extrabold text-base text-slate-300 flex items-center justify-center shrink-0';
+        statusLbl.textContent = mappedCount === total && total > 0 ? 'Sequence Complete' : 'Ready to Record';
+        statusLbl.className = 'text-[11px] font-mono uppercase tracking-wider text-slate-400';
+        subtext.textContent = 'Tap "Start Sequence" or tap any button row below to record/re-record.';
+        startBtn.className = 'min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-lg transition';
+        startLbl.textContent = mappedCount > 0 ? 'Resume Sequence' : 'Start Sequence';
+      }
+
+      renderButtonSequenceList();
+    }
+
+    function renderButtonSequenceList() {
+      const list = document.getElementById('button-sequence-list');
+      list.innerHTML = state.buttons.map((btn, idx) => {
+        const isActive = idx === state.currentIndex;
+        const hasCap = Boolean(btn.capture);
+
+        let rowClass = 'border-slate-800 bg-slate-950/70 hover:bg-slate-800/60';
+        if (isActive && state.isRecording) {
+          rowClass = 'border-orange-500 bg-orange-500/15';
+        } else if (isActive) {
+          rowClass = 'border-sky-500/60 bg-slate-900';
+        } else if (hasCap) {
+          rowClass = 'border-emerald-500/30 bg-emerald-950/15 hover:bg-emerald-950/30';
+        }
+
+        return `
+          <div onclick="selectWizardStep(${idx})" class="cursor-pointer rounded-xl border p-3 flex items-center justify-between gap-3 transition ${rowClass}">
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="w-7 h-7 rounded-lg font-mono text-xs font-bold flex items-center justify-center shrink-0 ${hasCap ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-slate-800 text-slate-400'}">
+                ${hasCap ? '✓' : idx + 1}
+              </span>
+              <div class="min-w-0">
+                <div class="font-bold text-xs sm:text-sm text-white truncate">${escapeHtml(btn.label)}</div>
+                <div class="text-[11px] font-mono truncate ${hasCap ? 'text-emerald-300' : 'text-slate-500'}">
+                  ${hasCap ? `${btn.capture.hex} • ${btn.capture.summary}` : 'Not recorded yet'}
+                </div>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-1 shrink-0" onclick="event.stopPropagation()">
+              <button onclick="moveButtonRow(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-300 flex items-center justify-center" title="Move Up">
+                ↑
+              </button>
+              <button onclick="moveButtonRow(${idx}, 1)" ${idx === state.buttons.length - 1 ? 'disabled' : ''} class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-300 flex items-center justify-center" title="Move Down">
+                ↓
+              </button>
+              <button onclick="clearSingleButton(${idx})" class="px-2.5 h-8 rounded-lg bg-slate-800 hover:bg-rose-950/70 text-[11px] font-mono text-slate-300 hover:text-rose-300" title="Clear / Re-record">
+                Re-rec
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function addCustomButtonRow(e) {
+      e.preventDefault();
+      const input = document.getElementById('custom-button-input');
+      const label = input.value.trim();
+      if (!label) return;
+      const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || `custom_${Date.now()}`;
+      state.buttons.push({
+        id: `${slug}_${state.buttons.length + 1}`,
+        label,
+        strataAction: 'custom',
+        capture: null
+      });
+      input.value = '';
+      updateWizardPromptUI();
+      refreshExportOutput();
+      showToast(`Added "${label}" to sequence.`, 'info');
+    }
+
+    function moveButtonRow(index, delta) {
+      const targetIdx = index + delta;
+      if (targetIdx < 0 || targetIdx >= state.buttons.length) return;
+      const item = state.buttons.splice(index, 1)[0];
+      state.buttons.splice(targetIdx, 0, item);
+      if (state.currentIndex === index) state.currentIndex = targetIdx;
+      renderButtonSequenceList();
+      refreshExportOutput();
+    }
+
+    function clearSingleButton(index) {
+      state.buttons[index].capture = null;
+      state.currentIndex = index;
+      if (!state.isRecording && (state.connected || state.simMode)) {
+        toggleWizardRecording();
+      } else {
+        updateWizardPromptUI();
+      }
+      refreshExportOutput();
+    }
+
+    function resetAllRecordedMappings() {
+      state.buttons.forEach(b => { b.capture = null; });
+      state.currentIndex = 0;
+      stopWizardRecording();
+      refreshExportOutput();
+      showToast('All recorded button captures cleared.', 'info');
+    }
+
+    // ============================================================================
+    // 5. LIVE VERIFICATION MODE
+    // ============================================================================
+    function toggleVerifyMode() {
+      state.verifyMode = !state.verifyMode;
+      const btn = document.getElementById('btn-verify-mode');
+      const box = document.getElementById('verify-display-box');
+
+      if (state.verifyMode) {
+        if (state.isRecording) stopWizardRecording();
+        btn.textContent = 'Verification: ACTIVE';
+        btn.className = 'min-h-[38px] px-3.5 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow transition';
+        box.className = 'rounded-xl bg-emerald-950/25 border-2 border-emerald-500/60 p-4 text-center flex flex-col items-center justify-center min-h-[104px] transition';
+        document.getElementById('verify-recognized-name').textContent = 'Press any button on controller...';
+        document.getElementById('verify-recognized-name').className = 'text-lg sm:text-xl font-black text-emerald-300 mt-1';
+      } else {
+        btn.textContent = 'Test Mapped Buttons';
+        btn.className = 'min-h-[38px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-emerald-300 transition';
+        box.className = 'rounded-xl bg-slate-950 border border-slate-800 p-4 text-center flex flex-col items-center justify-center min-h-[104px] transition';
+        document.getElementById('verify-recognized-name').textContent = 'Waiting for input...';
+        document.getElementById('verify-recognized-name').className = 'text-xl sm:text-2xl font-black text-slate-400 mt-1';
+      }
+    }
+
+    function verifyIncomingPacket(charUuid, hex, bytes, diff) {
+      const nameEl = document.getElementById('verify-recognized-name');
+      const detailEl = document.getElementById('verify-recognized-detail');
+
+      // 1. Exact hex match on characteristic
+      let matched = state.buttons.find(b => b.capture && b.capture.characteristicUuid === charUuid && b.capture.hex === hex);
+
+      // 2. Bitmask + byte index match (allows chorded presses)
+      if (!matched && diff.changedMasks.length > 0) {
+        matched = state.buttons.find(b => {
+          if (!b.capture || b.capture.characteristicUuid !== charUuid || !b.capture.bitmasks.length) return false;
+          const targetMask = b.capture.bitmasks[0];
+          const incomingByte = bytes[targetMask.byteIndex] ?? 0;
+          return ((incomingByte ^ targetMask.baselineByte) & targetMask.xorMask) === targetMask.xorMask;
+        });
+      }
+
+      if (matched) {
+        nameEl.textContent = matched.label;
+        nameEl.className = 'text-xl sm:text-2xl font-black text-emerald-400 mt-1';
+        detailEl.textContent = `Matched ${matched.id} • ${hex}`;
+      } else {
+        nameEl.textContent = 'Unmapped Packet';
+        nameEl.className = 'text-xl sm:text-2xl font-black text-amber-400 mt-1';
+        detailEl.textContent = `${shortUuid(charUuid)} • ${hex}`;
+      }
+    }
+
+    // ============================================================================
+    // 6. DEMO SIMULATOR MODE (TEST WORKFLOW WITHOUT HARDWARE)
+    // ============================================================================
+    function toggleSimulatorMode() {
+      state.simMode = !state.simMode;
+      const btn = document.getElementById('btn-sim-toggle');
+      const lbl = document.getElementById('sim-toggle-label');
+
+      if (state.simMode) {
+        btn.className = 'min-h-[44px] px-3.5 rounded-xl bg-indigo-600/30 border-2 border-indigo-400 text-xs sm:text-sm font-bold text-indigo-200 flex items-center gap-2 transition';
+        lbl.textContent = 'Demo Simulator: ON';
+
+        // Seed realistic Zwift Ride idle keepalive packet (0x19)
+        const idleHex = '19';
+        state.baselineSignatures.set(`${ZWIFT_RIDE_TX_CHAR}|${idleHex}`, {
+          charUuid: ZWIFT_RIDE_TX_CHAR,
+          hex: idleHex,
+          bytes: [0x19]
+        });
+        document.getElementById('baseline-count').textContent = state.baselineSignatures.size;
+
+        // Emit periodic 0x19 keepalive frames every 1.2s to verify idle filtering
+        state.simInterval = setInterval(() => {
+          processIncomingPacket(ZWIFT_RIDE_TX_CHAR, [0x19]);
+        }, 1200);
+
+        logStream('SYS', 'Demo Simulator enabled (emitting 0x19 idle keepalive packets).');
+      } else {
+        btn.className = 'min-h-[44px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs sm:text-sm font-semibold text-indigo-300 flex items-center gap-2 transition';
+        lbl.textContent = 'Demo Simulator: OFF';
+        if (state.simInterval) clearInterval(state.simInterval);
+        state.simInterval = null;
+      }
+
+      updateConnectionUI(state.connected, state.device?.name || '');
+      renderCharacteristicPills();
+      updateWizardPromptUI();
+    }
+
+    function simulateCurrentTargetButtonPress() {
+      if (!state.simMode) return;
+      const idx = state.currentIndex;
+      // Generate a distinct Zwift-style 0x23 protobuf keypad packet per button index
+      const bitPos = idx % 24;
+      const b1 = bitPos < 8 ? (1 << bitPos) : 0;
+      const b2 = (bitPos >= 8 && bitPos < 16) ? (1 << (bitPos - 8)) : 0;
+      const b3 = (bitPos >= 16) ? (1 << (bitPos - 16)) : 0;
+      const simPacket = [0x23, 0x08, b1, b2, b3, 0x00];
+      processIncomingPacket(ZWIFT_RIDE_TX_CHAR, simPacket);
+    }
+
+    // ============================================================================
+    // 7. EXPORTABLE JSON & JS CONFIG GENERATOR FOR STRATAFTMS
+    // ============================================================================
+    function buildMappingPayload() {
+      const baselines = Array.from(state.baselineSignatures.values()).map(b => ({
+        characteristicUuid: b.charUuid,
+        hex: b.hex,
+        bytes: b.bytes
+      }));
+
+      const byButtonId = {};
+      const bySignature = {};
+
+      state.buttons.forEach(btn => {
+        if (!btn.capture) return;
+        byButtonId[btn.id] = {
+          label: btn.label,
+          strataAction: btn.strataAction,
+          characteristicUuid: btn.capture.characteristicUuid,
+          hex: btn.capture.hex,
+          bytes: btn.capture.bytes,
+          changedByteIndices: btn.capture.changedByteIndices,
+          bitmasks: btn.capture.bitmasks
+        };
+        bySignature[btn.capture.hex] = {
+          id: btn.id,
+          label: btn.label,
+          strataAction: btn.strataAction
+        };
+      });
+
+      return {
+        schema: 'strataftms-ble-controller-map-v1',
+        generatedAt: new Date().toISOString(),
+        deviceName: state.device?.name || (state.simMode ? 'Demo Simulator (Zwift Ride)' : 'Zwift Ride Controller'),
+        ble: {
+          primaryServiceUuid: ZWIFT_RIDE_SERVICE_PRIMARY,
+          legacyServiceUuid: ZWIFT_RIDE_SERVICE_LEGACY,
+          txNotifyCharacteristicUuid: state.lastActiveCharUuid || ZWIFT_RIDE_TX_CHAR,
+          rxWriteCharacteristicUuid: ZWIFT_RIDE_RX_CHAR,
+          handshakeHex: '52 69 64 65 4F 6E',
+          handshakeBytes: Array.from(RIDE_ON_HANDSHAKE)
+        },
+        baselineIdlePackets: baselines,
+        buttons: byButtonId,
+        lookupByHex: bySignature
+      };
+    }
+
+    function setExportTab(tab) {
+      state.exportTab = tab;
+      document.getElementById('tab-export-json').className = tab === 'json'
+        ? 'min-h-[38px] px-4 rounded-lg bg-orange-600 text-white font-mono text-xs font-bold transition'
+        : 'min-h-[38px] px-4 rounded-lg bg-slate-800 text-slate-300 hover:text-white font-mono text-xs font-bold transition';
+      document.getElementById('tab-export-js').className = tab === 'js'
+        ? 'min-h-[38px] px-4 rounded-lg bg-orange-600 text-white font-mono text-xs font-bold transition'
+        : 'min-h-[38px] px-4 rounded-lg bg-slate-800 text-slate-300 hover:text-white font-mono text-xs font-bold transition';
+      refreshExportOutput();
+    }
+
+    function refreshExportOutput() {
+      const payload = buildMappingPayload();
+      const textarea = document.getElementById('export-output-textarea');
+      if (state.exportTab === 'json') {
+        textarea.value = JSON.stringify(payload, null, 2);
+      } else {
+        textarea.value =
+`// Paste into StrataFTMS to decode your exact Zwift Ride / BLE Controller packets
+export const ZWIFT_RIDE_CONTROLLER_MAP = ${JSON.stringify(payload, null, 2)};
+
+export function matchControllerButton(charUuid, bytes) {
+  const hex = Array.from(bytes).map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
+  const isIdle = ZWIFT_RIDE_CONTROLLER_MAP.baselineIdlePackets.some(p => p.hex === hex);
+  if (isIdle) return null;
+
+  // 1. Exact hex match
+  if (ZWIFT_RIDE_CONTROLLER_MAP.lookupByHex[hex]) {
+    return ZWIFT_RIDE_CONTROLLER_MAP.lookupByHex[hex];
+  }
+
+  // 2. Bitmask diff match (handles simultaneous / chorded presses)
+  for (const [id, cfg] of Object.entries(ZWIFT_RIDE_CONTROLLER_MAP.buttons)) {
+    if (!cfg.bitmasks || cfg.bitmasks.length === 0) continue;
+    const m = cfg.bitmasks[0];
+    const currentByte = bytes[m.byteIndex] ?? 0;
+    if (((currentByte ^ m.baselineByte) & m.xorMask) === m.xorMask) {
+      return { id, label: cfg.label, strataAction: cfg.strataAction };
+    }
+  }
+  return null;
+}`;
+      }
+    }
+
+    async function copyExportOutput(format) {
+      setExportTab(format);
+      const textarea = document.getElementById('export-output-textarea');
+      textarea.select();
+      textarea.setSelectionRange(0, 999999);
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(textarea.value);
+        } else {
+          document.execCommand('copy');
+        }
+        showToast(`Copied ${format.toUpperCase()} mapping config to clipboard!`, 'success');
+      } catch (_) {
+        document.execCommand('copy');
+        showToast(`Copied ${format.toUpperCase()} config!`, 'success');
+      }
+    }
+
+    function downloadMappingJson() {
+      const payload = buildMappingPayload();
+      const jsonStr = JSON.stringify(payload, null, 2);
+      const blob = new Blob([jsonStr], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'mapping.json';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Downloaded mapping.json!', 'success');
+    }
+  </script>
+</body>
+</html>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
 
