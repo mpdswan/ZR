@@ -151,35 +151,45 @@
           <div>
             <div class="font-bold text-sm sm:text-base text-white flex items-center gap-2">
               <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400"></i>
-              <span>Ignored Keepalive / Noise Packets</span>
+              <span>Keepalive Filter &amp; Capture Mode</span>
             </div>
-            <div class="text-xs text-slate-400 mt-0.5">Blocks lone keepalives like <code class="text-orange-400">15</code> &amp; <code class="text-sky-400">19</code> from triggering captures. Add any custom hex below.</div>
+            <div class="text-xs text-slate-400 mt-0.5">Blocks exact keepalives (<code class="text-orange-400">15</code> &amp; <code class="text-sky-400">19</code>) while letting multi-byte &amp; active frames (like <code class="text-emerald-400">19 10 5F</code>) through.</div>
           </div>
-          <button type="button" onclick="ignoreLatestPacket()" id="btn-ignore-latest" class="min-h-[38px] px-3 rounded-xl bg-orange-600/20 hover:bg-orange-600/30 border border-orange-500/40 text-[11px] font-mono font-bold text-orange-300 shrink-0 transition" title="Add latest packet hex to ignore list">
+          <button type="button" onclick="ignoreLatestPacket()" id="btn-ignore-latest" class="min-h-[38px] px-3 rounded-xl bg-orange-600/20 hover:bg-orange-600/30 border border-orange-500/40 text-[11px] font-mono font-bold text-orange-300 shrink-0 transition" title="Add latest packet hex to exact ignore list">
             + Ignore Latest
           </button>
         </div>
 
-        <!-- Preset & Active Ignored Hex Chips -->
+        <!-- Filter Mode Selector -->
+        <div class="flex flex-col gap-1.5">
+          <label for="filter-mode-select" class="text-[11px] font-mono uppercase tracking-wider text-slate-400">Filter Mode</label>
+          <select id="filter-mode-select" onchange="setFilterMode(this.value)" class="w-full min-h-[40px] bg-slate-950 border border-slate-700 focus:border-orange-500 rounded-xl px-3 font-mono text-xs font-bold text-white focus:outline-none">
+            <option value="exact_keepalive" selected>Exact Keepalive Only (Recommended: 15 &amp; 19)</option>
+            <option value="baseline_idle">Ignore Baseline Idle (1.5s resting frame)</option>
+            <option value="capture_all">Capture All (No Filter)</option>
+          </select>
+        </div>
+
+        <!-- Preset & Active Exact Ignored Hex Chips -->
         <div id="ignore-chips-list" class="flex flex-wrap gap-1.5"></div>
 
-        <!-- Add Custom Ignored Hex & Single-Byte Toggle -->
+        <!-- Add Custom Exact Ignored Hex & Quick Clear -->
         <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
           <form onsubmit="addCustomIgnoredHex(event)" class="flex items-center gap-1.5 flex-1 min-w-[180px]">
-            <input id="custom-ignore-hex-input" type="text" placeholder="Add hex (e.g. 15, 00, FF)..." class="flex-1 min-h-[38px] bg-slate-950 border border-slate-800 focus:border-orange-500 rounded-xl px-3 font-mono text-xs text-white placeholder-slate-500 focus:outline-none uppercase" />
+            <input id="custom-ignore-hex-input" type="text" placeholder="Exact hex to ignore (e.g. 15, 19)..." class="flex-1 min-h-[38px] bg-slate-950 border border-slate-800 focus:border-orange-500 rounded-xl px-3 font-mono text-xs text-white placeholder-slate-500 focus:outline-none uppercase" />
             <button type="submit" class="min-h-[38px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-orange-400 shrink-0 transition">
               Add
             </button>
           </form>
 
-          <button id="btn-toggle-single-byte" onclick="toggleIgnoreSingleByte()" class="min-h-[38px] px-3 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-[11px] font-mono font-bold text-slate-400 shrink-0 transition" title="Also ignore standalone 1-byte packets">
-            1-Byte Noise: OFF
+          <button type="button" id="btn-clear-all-filters" onclick="clearAllIgnoredFilters()" class="min-h-[38px] px-3 rounded-xl bg-slate-950 hover:bg-rose-950/60 border border-slate-800 hover:border-rose-500/40 text-[11px] font-mono font-bold text-slate-300 hover:text-rose-300 shrink-0 transition" title="Remove all ignored hex rules and switch to Capture All">
+            Un-ignore / Clear Filters
           </button>
         </div>
 
         <div class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 font-mono text-[11px] flex items-center justify-between gap-2">
-          <span class="text-slate-400">Active Ignored Rules: <strong id="baseline-count" class="text-orange-400">3</strong></span>
-          <button onclick="clearLearnedBaselines()" class="text-slate-400 hover:text-rose-400 underline">Reset Defaults</button>
+          <span class="text-slate-400">Exact Keepalive Rules: <strong id="baseline-count" class="text-orange-400">2</strong></span>
+          <button type="button" onclick="clearLearnedBaselines()" class="text-slate-400 hover:text-emerald-400 underline">Reset to 15 &amp; 19</button>
         </div>
       </div>
     </section>
@@ -383,7 +393,7 @@
     const ZWIFT_RIDE_RX_CHAR         = '00000003-19ca-4651-86e5-fa29dcdd09d1';
     const RIDE_ON_HANDSHAKE          = new Uint8Array([0x52, 0x69, 0x64, 0x65, 0x4F, 0x6e]); // "RideOn"
 
-    // Default keepalive packets (lone 15 and 19)
+    // Default single-byte keepalive packets only (never block multi-byte frames like 19 10 5F)
     const DEFAULT_IGNORED_HEXES = ['15', '19'];
 
     const DEFAULT_BUTTON_SEQUENCE = [
@@ -416,20 +426,20 @@
       writeCharacteristics: [],
       lastActiveCharUuid: null,
 
-      // Baseline & idle filtering
-      ignoreIdle: true,
-      ignoreSingleByte: false,
-      capturingBaseline: false,
+      // Baseline & idle filtering ('exact_keepalive' | 'baseline_idle' | 'capture_all')
+      filterMode: 'exact_keepalive',
       baselineSignatures: new Map(), // key: normalizedHex -> { charUuid, hex, bytes }
+      restingIdleHex: null,
       latestObservedHex: null,
       lastCapturedPressHex: null,
+      lastCapturedSlotIdx: null,
+      lastCapturedAt: 0,
       packetCount: 0,
 
       // Sequential Wizard State
       buttons: DEFAULT_BUTTON_SEQUENCE.map(b => ({ ...b, capture: null })),
       currentIndex: 0,
       isRecording: false,
-      debounceUntil: 0,
       verifyMode: false,
       exportTab: 'json'
     };
@@ -450,14 +460,127 @@
       updateWizardPromptUI();
       refreshExportOutput();
     });
+    function setFilterMode(mode) {
+      state.filterMode = mode;
+      const selectEl = document.getElementById('filter-mode-select');
+      if (selectEl && selectEl.value !== mode) selectEl.value = mode;
 
-    function escapeHtml(str) {
-      return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
+      if (mode === 'exact_keepalive') {
+        if (state.baselineSignatures.size === 0) seedDefaultIgnoredPackets();
+        renderIgnoreChips();
+        showToast('Filter Mode: Exact Keepalive Only (15 & 19).', 'info');
+      } else if (mode === 'baseline_idle') {
+        state.restingIdleHex = null;
+        showToast('Filter Mode: Ignore Baseline Idle (learns 1.5s resting frame).', 'info');
+      } else if (mode === 'capture_all') {
+        showToast('Filter Mode: Capture All (no packets filtered).', 'success');
+      }
+      refreshExportOutput();
+    }
+
+    function isPacketIgnored(hex, bytes) {
+      if (state.filterMode === 'capture_all') return false;
+
+      if (state.filterMode === 'baseline_idle') {
+        return Boolean(state.restingIdleHex && state.restingIdleHex === hex);
+      }
+
+      // 'exact_keepalive': ONLY exact hex match against the ignore list (e.g. "15" or "19").
+      // Multi-byte packets such as "19 10 5F" do NOT equal "19" and are never over-filtered.
+      return state.baselineSignatures.has(hex);
+    }
+
+    function renderIgnoreChips() {
+      const container = document.getElementById('ignore-chips-list');
+      if (!container) return;
+      const entries = Array.from(state.baselineSignatures.keys());
+      const countEl = document.getElementById('baseline-count');
+      if (countEl) countEl.textContent = String(entries.length);
+
+      if (state.filterMode === 'capture_all') {
+        container.innerHTML = '<span class="text-[11px] font-mono text-emerald-400">Capture All active — all incoming packets are accepted.</span>';
+        return;
+      }
+
+      if (state.filterMode === 'baseline_idle') {
+        const idleTxt = state.restingIdleHex ? `Resting idle frame: ${state.restingIdleHex}` : 'No resting idle frame sampled yet.';
+        container.innerHTML = `<span class="text-[11px] font-mono text-sky-300">${escapeHtml(idleTxt)}</span>`;
+        return;
+      }
+
+      if (entries.length === 0) {
+        container.innerHTML = '<span class="text-[11px] font-mono text-slate-500">No exact keepalive hex rules active.</span>';
+        return;
+      }
+
+      container.innerHTML = entries.map(hex => {
+        const isDefault = hex === '15' || hex === '19';
+        return `
+          <button type="button" onclick="removeIgnoredHex('${escapeHtml(hex)}')" title="Tap to un-ignore exact packet ${escapeHtml(hex)}" class="min-h-[32px] px-2.5 py-1 rounded-lg font-mono text-[11px] font-bold flex items-center gap-1.5 transition ${isDefault ? 'bg-orange-500/20 border border-orange-500/50 text-orange-300 hover:bg-rose-950/70 hover:text-rose-300' : 'bg-slate-950 border border-slate-700 text-sky-300 hover:bg-rose-950/70 hover:text-rose-300'}">
+            <span>${escapeHtml(hex)}</span>
+            <span class="text-slate-400">×</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function addCustomIgnoredHex(e) {
+      e.preventDefault();
+      const input = document.getElementById('custom-ignore-hex-input');
+      const norm = normalizeHexString(input.value);
+      if (!norm) {
+        showToast('Enter valid exact hex byte(s), e.g. 15 or 19.', 'warn');
+        return;
+      }
+      if (state.filterMode === 'capture_all') {
+        setFilterMode('exact_keepalive');
+      }
+      const bytes = norm.split(' ').map(x => parseInt(x, 16));
+      state.baselineSignatures.set(norm, {
+        charUuid: state.lastActiveCharUuid || ZWIFT_RIDE_TX_CHAR,
+        hex: norm,
+        bytes
+      });
+      input.value = '';
+      renderIgnoreChips();
+      refreshExportOutput();
+      showToast(`Ignoring exact hex "${norm}".`, 'success');
+    }
+
+    function ignoreLatestPacket() {
+      if (!state.latestObservedHex) {
+        showToast('No packet received yet to ignore.', 'warn');
+        return;
+      }
+      const norm = state.latestObservedHex;
+      if (state.filterMode === 'capture_all') {
+        setFilterMode('exact_keepalive');
+      }
+      const bytes = norm.split(' ').map(x => parseInt(x, 16));
+      state.baselineSignatures.set(norm, {
+        charUuid: state.lastActiveCharUuid || ZWIFT_RIDE_TX_CHAR,
+        hex: norm,
+        bytes
+      });
+      renderIgnoreChips();
+      refreshExportOutput();
+      showToast(`Added exact hex "${norm}" to ignore list.`, 'success');
+    }
+
+    function removeIgnoredHex(hex) {
+      state.baselineSignatures.delete(hex);
+      renderIgnoreChips();
+      refreshExportOutput();
+      showToast(`Un-ignored "${hex}".`, 'info');
+    }
+
+    function clearAllIgnoredFilters() {
+      state.baselineSignatures.clear();
+      state.restingIdleHex = null;
+      setFilterMode('capture_all');
+      renderIgnoreChips();
+      refreshExportOutput();
+      showToast('Cleared all ignore filters — Capture All is now active.', 'success');
     }
 
     function formatBleError(err) {
@@ -822,23 +945,14 @@
       const hex = bytesToHex(bytes);
       state.latestObservedHex = hex;
 
-      // 1. If actively sampling baseline window, record unique non-empty packets as ignored idle
-      if (state.capturingBaseline) {
-        if (!state.baselineSignatures.has(hex)) {
-          state.baselineSignatures.set(hex, { charUuid, hex, bytes: [...bytes] });
-          renderIgnoreChips();
-        }
-        return;
-      }
-
-      // 2. Check if this packet is in the Ignored Keepalive / Noise list (e.g. "15", "19")
+      // 1. Check if this packet should be ignored under the active filter mode
       if (isPacketIgnored(hex, bytes)) {
         state.lastCapturedPressHex = null;
-        logStream('IGNORED', `${shortUuid(charUuid)} | ${hex} (keepalive/noise skipped)`);
+        logStream('IGNORED', `${shortUuid(charUuid)} | ${hex}`);
         return;
       }
 
-      // 3. Compute diff against closest baseline packet on same characteristic
+      // 2. Compute diff against baseline packet on same characteristic
       const diff = computePacketDiff(charUuid, bytes);
       state.lastActiveCharUuid = charUuid;
       document.getElementById('active-tx-uuid').textContent = shortUuid(charUuid);
@@ -849,129 +963,193 @@
       document.getElementById('inspector-bytes').textContent = `[${bytes.join(', ')}] • u32: 0x${diff.uint32Hex}`;
       document.getElementById('inspector-diff').textContent = diff.summary;
 
-      // Append to Raw Packet Stream
-      logStream('RX', `${shortUuid(charUuid)} | ${hex} | ${diff.summary}`);
+      // 3. Guided Sequential Button Recorder check
+      let capturedNow = false;
+      if (state.isRecording) {
+        const now = Date.now();
+        const isMultiPartFollowUp =
+          state.lastCapturedSlotIdx === state.currentIndex &&
+          state.lastCapturedPressHex !== null &&
+          state.lastCapturedPressHex !== hex &&
+          (now - state.lastCapturedAt) <= 120;
+
+        if (state.lastCapturedPressHex !== hex || isMultiPartFollowUp) {
+          recordButtonCapture(charUuid, hex, bytes, diff, isMultiPartFollowUp);
+          capturedNow = true;
+        }
+      }
+
+      // Append to Raw Packet Stream with clear status tag
+      const streamTag = capturedNow ? 'CAPTURED' : 'ACTIVE';
+      logStream(streamTag, `${shortUuid(charUuid)} | ${hex} | ${diff.summary}`);
 
       // 4. Live Verification Mode check
       if (state.verifyMode) {
         verifyIncomingPacket(charUuid, hex, bytes, diff);
       }
-
-      // 5. Guided Sequential Button Recorder check
-      if (state.isRecording && Date.now() >= state.debounceUntil) {
-        if (state.lastCapturedPressHex === hex) {
-          return; // Ignore repeated identical packet while button is held down
-        }
-        recordButtonCapture(charUuid, hex, bytes, diff);
-      }
     }
-
-    function computePacketDiff(charUuid, bytes) {
-      // Find a baseline packet for the same characteristic (prefer matching opcode bytes[0])
-      let baseBytes = null;
-      for (const entry of state.baselineSignatures.values()) {
-        if (entry.charUuid === charUuid) {
-          if (entry.bytes[0] === bytes[0]) {
-            baseBytes = entry.bytes;
-            break;
-          }
-          if (!baseBytes) baseBytes = entry.bytes;
-        }
-      }
-      if (!baseBytes && state.baselineSignatures.size > 0) {
-        baseBytes = state.baselineSignatures.values().next().value.bytes;
-      }
-
-      // Build 32-bit little-endian integer view (bytes 1..4 or 0..3) for bitmask clarity
-      const offset = bytes.length >= 5 ? 1 : 0;
-      const u32 = ((bytes[offset] || 0) | ((bytes[offset + 1] || 0) << 8) | ((bytes[offset + 2] || 0) << 16) | ((bytes[offset + 3] || 0) << 24)) >>> 0;
-      const uint32Hex = u32.toString(16).padStart(8, '0').toUpperCase();
-
-      const changedIndices = [];
-      const changedMasks = [];
-
-      if (baseBytes) {
-        const maxLen = Math.max(baseBytes.length, bytes.length);
-        for (let i = 0; i < maxLen; i++) {
-          const bNew = bytes[i] ?? 0;
-          const bOld = baseBytes[i] ?? 0;
-          const xorMask = bNew ^ bOld;
-          if (xorMask !== 0) {
-            changedIndices.push(i);
-            changedMasks.push({
-              byteIndex: i,
-              baselineByte: bOld,
-              pressedByte: bNew,
-              xorMask: xorMask,
-              xorHex: '0x' + xorMask.toString(16).padStart(2, '0').toUpperCase(),
-              bits: getSetBits(xorMask)
-            });
-          }
-        }
-      } else {
-        for (let i = 0; i < bytes.length; i++) {
-          if (bytes[i] !== 0) {
-            changedIndices.push(i);
-            changedMasks.push({
-              byteIndex: i,
-              baselineByte: 0,
-              pressedByte: bytes[i],
-              xorMask: bytes[i],
-              xorHex: '0x' + bytes[i].toString(16).padStart(2, '0').toUpperCase(),
-              bits: getSetBits(bytes[i])
-            });
-          }
-        }
-      }
-
-      const summary = changedMasks.length > 0
-        ? changedMasks.map(m => `Byte[${m.byteIndex}] XOR ${m.xorHex} (Bit ${m.bits.join(',')})`).join(' | ')
-        : `Exact Hex Signature (${bytesToHex(bytes)})`;
-
-      return {
-        uint32: u32,
-        uint32Hex,
-        changedIndices,
-        changedMasks,
-        summary
-      };
-    }
-
-    function getSetBits(byteVal) {
-      const bits = [];
-      for (let b = 0; b < 8; b++) {
-        if ((byteVal >> b) & 1) bits.push(b);
-      }
-      return bits;
-    }
-
-    function bytesToHex(bytes) {
-      return bytes.map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
-    }
-
-    function captureBaselineWindow(durationMs = 500) {
+    function captureBaselineWindow(durationMs = 1500) {
       return new Promise(resolve => {
-        state.capturingBaseline = true;
-        logStream('SYS', `Sampling baseline idle packets for ${durationMs}ms (do not press buttons)...`);
+        const counts = new Map();
+        logStream('SYS', `Sampling resting baseline frame for ${durationMs}ms...`);
+        const onSample = (ev) => {
+          const h = ev && ev.detail && ev.detail.hex;
+          if (h) counts.set(h, (counts.get(h) || 0) + 1);
+        };
+        window.addEventListener('strata:packet-seen', onSample);
         setTimeout(() => {
-          state.capturingBaseline = false;
+          window.removeEventListener('strata:packet-seen', onSample);
+          let bestHex = null;
+          let bestCount = 0;
+          for (const [h, c] of counts.entries()) {
+            if (c > bestCount) {
+              bestCount = c;
+              bestHex = h;
+            }
+          }
+          state.restingIdleHex = bestHex;
           renderIgnoreChips();
-          logStream('SYS', `Baseline capture complete (${state.baselineSignatures.size} ignored signature(s) active).`);
+          logStream('SYS', bestHex ? `Baseline resting frame set to: ${bestHex}` : 'No resting frame detected during baseline window.');
           resolve();
         }, durationMs);
       });
     }
 
-    function toggleIdleFilter() {
-      state.ignoreIdle = !state.ignoreIdle;
-      const btn = document.getElementById('btn-toggle-idle-filter');
-      const lbl = document.getElementById('idle-filter-label');
-      if (state.ignoreIdle) {
-        btn.className = 'min-h-[44px] px-3 rounded-xl bg-emerald-600/20 border border-emerald-500/40 text-xs font-bold text-emerald-300 flex items-center justify-center gap-1.5 transition';
-        lbl.textContent = 'Ignore Idle: ON';
+    function clearLearnedBaselines() {
+      state.baselineSignatures.clear();
+      state.restingIdleHex = null;
+      seedDefaultIgnoredPackets();
+      setFilterMode('exact_keepalive');
+      renderIgnoreChips();
+      refreshExportOutput();
+      showToast('Reset keepalive filter to exact single-byte 15 & 19.', 'info');
+    }
+
+    function logStream(tag, text) {
+      const box = document.getElementById('raw-packet-stream');
+      if (!box) return;
+      const now = new Date();
+      const ts = now.toTimeString().split(' ')[0] + '.' + String(now.getMilliseconds()).padStart(3, '0');
+      const colors = {
+        ACTIVE: 'text-sky-400',
+        CAPTURED: 'text-emerald-400',
+        RX: 'text-sky-400',
+        TX: 'text-amber-400',
+        SUB: 'text-emerald-400',
+        ERR: 'text-rose-400',
+        WARN: 'text-amber-300',
+        SYS: 'text-purple-400',
+        IGNORED: 'text-slate-500'
+      };
+      const row = document.createElement('div');
+      row.className = tag === 'IGNORED' ? 'opacity-65' : '';
+      row.innerHTML = `<span class="text-slate-600">[${ts}]</span> <span class="font-bold ${colors[tag] || 'text-slate-300'}">[${tag}]</span> <span class="${tag === 'IGNORED' ? 'text-slate-500' : 'text-slate-200'}">${escapeHtml(text)}</span>`;
+      box.appendChild(row);
+      while (box.children.length > 90) box.removeChild(box.firstChild);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function clearPacketStream() {
+      state.packetCount = 0;
+      document.getElementById('stream-counter').textContent = '0 pkts';
+      document.getElementById('raw-packet-stream').innerHTML = '<div class="text-slate-500">[CLEARED] Waiting for incoming packets...</div>';
+    }
+
+    // ============================================================================
+    // 4. GUIDED SEQUENTIAL BUTTON CALIBRATION WIZARD
+    // ============================================================================
+    async function toggleWizardRecording() {
+      if (state.isRecording) {
+        stopWizardRecording();
+        return;
+      }
+
+      if (!state.connected && !state.simMode) {
+        showToast('Connect your Zwift Ride / BLE Controller first (or enable Demo Simulator).', 'warn');
+        return;
+      }
+
+      if (state.currentIndex >= state.buttons.length) {
+        state.currentIndex = 0;
+      }
+
+      if (state.verifyMode) toggleVerifyMode();
+
+      state.isRecording = true;
+      state.lastCapturedPressHex = null;
+      state.lastCapturedSlotIdx = null;
+      state.lastCapturedAt = 0;
+      updateWizardPromptUI();
+
+      if (state.filterMode === 'baseline_idle') {
+        await captureBaselineWindow(1500);
+        updateWizardPromptUI();
+      }
+    }
+
+    function stopWizardRecording() {
+      state.isRecording = false;
+      state.lastCapturedSlotIdx = null;
+      updateWizardPromptUI();
+    }
+
+    function selectWizardStep(index) {
+      state.currentIndex = Math.max(0, Math.min(state.buttons.length - 1, index));
+      state.lastCapturedPressHex = null;
+      state.lastCapturedSlotIdx = null;
+      if (!state.isRecording && (state.connected || state.simMode)) {
+        toggleWizardRecording();
       } else {
-        btn.className = 'min-h-[44px] px-3 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 flex items-center justify-center gap-1.5 transition';
-        lbl.textContent = 'Ignore Idle: OFF';
+        updateWizardPromptUI();
+        renderButtonSequenceList();
+      }
+    }
+
+    function skipCurrentWizardStep() {
+      if (state.currentIndex < state.buttons.length - 1) {
+        state.currentIndex++;
+      } else {
+        stopWizardRecording();
+        showToast('Reached end of button sequence.', 'info');
+      }
+      state.lastCapturedPressHex = null;
+      state.lastCapturedSlotIdx = null;
+      updateWizardPromptUI();
+      renderButtonSequenceList();
+    }
+
+    function recordButtonCapture(charUuid, hex, bytes, diff, isMultiPartFollowUp = false) {
+      const recordedSlot = state.currentIndex;
+      const target = state.buttons[recordedSlot];
+      if (!target) return;
+
+      target.capture = {
+        characteristicUuid: charUuid,
+        hex: hex,
+        bytes: [...bytes],
+        changedByteIndices: diff.changedIndices,
+        bitmasks: diff.changedMasks,
+        uint32Hex: diff.uint32Hex,
+        summary: diff.summary,
+        recordedAt: new Date().toISOString()
+      };
+
+      state.lastCapturedPressHex = hex;
+      state.lastCapturedSlotIdx = recordedSlot;
+      state.lastCapturedAt = Date.now();
+
+      showToast(`Captured "${target.label}" → ${hex}`, 'success');
+      renderButtonSequenceList();
+      refreshExportOutput();
+
+      if (!isMultiPartFollowUp) {
+        if (recordedSlot < state.buttons.length - 1) {
+          state.currentIndex = recordedSlot + 1;
+          updateWizardPromptUI();
+        } else {
+          stopWizardRecording();
+          showToast('All buttons in sequence recorded! Copy or download your config below.', 'success');
+        }
       }
     }
 
