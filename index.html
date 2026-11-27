@@ -141,32 +141,40 @@
       </div>
 
       <!-- Baseline & Idle Packet Filter Card -->
-      <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4">
+      <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3.5">
         <div class="flex items-center justify-between gap-2">
           <div>
             <div class="font-bold text-sm sm:text-base text-white flex items-center gap-2">
               <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400"></i>
-              <span>Baseline &amp; Idle Keepalive Filter</span>
+              <span>Ignored Keepalive / Noise Packets</span>
             </div>
-            <div class="text-xs text-slate-400 mt-0.5">Filters repeating keepalives (<code class="text-sky-400">0x19</code> / <code class="text-sky-400">0x15</code>) so only real button presses trigger capture.</div>
+            <div class="text-xs text-slate-400 mt-0.5">Blocks keepalives like <code class="text-orange-400">15</code>, <code class="text-sky-400">19</code> &amp; <code class="text-sky-400">19 10 5F</code> from triggering captures or verification.</div>
           </div>
+          <button onclick="ignoreLatestPacket()" id="btn-ignore-latest" class="min-h-[38px] px-3 rounded-xl bg-orange-600/20 hover:bg-orange-600/30 border border-orange-500/40 text-[11px] font-mono font-bold text-orange-300 shrink-0 transition" title="Add latest packet hex to ignore list">
+            + Ignore Latest
+          </button>
         </div>
 
-        <div class="grid grid-cols-2 gap-2.5">
-          <button onclick="captureBaselineWindow(500)" class="min-h-[44px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-emerald-300 flex items-center justify-center gap-1.5 transition">
-            <i data-lucide="scan-line" class="w-4 h-4"></i>
-            <span>Capture Baseline</span>
-          </button>
+        <!-- Preset & Active Ignored Hex Chips -->
+        <div id="ignore-chips-list" class="flex flex-wrap gap-1.5"></div>
 
-          <button id="btn-toggle-idle-filter" onclick="toggleIdleFilter()" class="min-h-[44px] px-3 rounded-xl bg-emerald-600/20 border border-emerald-500/40 text-xs font-bold text-emerald-300 flex items-center justify-center gap-1.5 transition">
-            <i data-lucide="filter" class="w-4 h-4"></i>
-            <span id="idle-filter-label">Ignore Idle: ON</span>
+        <!-- Add Custom Ignored Hex & Single-Byte Toggle -->
+        <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
+          <form onsubmit="addCustomIgnoredHex(event)" class="flex items-center gap-1.5 flex-1 min-w-[180px]">
+            <input id="custom-ignore-hex-input" type="text" placeholder="Add hex (e.g. 15, 00, FF)..." class="flex-1 min-h-[38px] bg-slate-950 border border-slate-800 focus:border-orange-500 rounded-xl px-3 font-mono text-xs text-white placeholder-slate-500 focus:outline-none uppercase" />
+            <button type="submit" class="min-h-[38px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-orange-400 shrink-0 transition">
+              Add
+            </button>
+          </form>
+
+          <button id="btn-toggle-single-byte" onclick="toggleIgnoreSingleByte()" class="min-h-[38px] px-3 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-[11px] font-mono font-bold text-slate-400 shrink-0 transition" title="Also ignore standalone 1-byte packets">
+            1-Byte Noise: OFF
           </button>
         </div>
 
         <div class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 font-mono text-[11px] flex items-center justify-between gap-2">
-          <span class="text-slate-400">Learned Baselines: <strong id="baseline-count" class="text-white">0</strong></span>
-          <button onclick="clearLearnedBaselines()" class="text-slate-400 hover:text-rose-400 underline">Reset Baseline</button>
+          <span class="text-slate-400">Active Ignored Rules: <strong id="baseline-count" class="text-orange-400">3</strong></span>
+          <button onclick="clearLearnedBaselines()" class="text-slate-400 hover:text-rose-400 underline">Reset Defaults</button>
         </div>
       </div>
     </section>
@@ -367,9 +375,9 @@
     const ZWIFT_RIDE_SERVICE_PRIMARY = '00000001-19ca-4651-86e5-fa29dcdd09d1';
     const ZWIFT_RIDE_SERVICE_LEGACY  = '0000fc82-0000-1000-8000-00805f9b34fb';
     const ZWIFT_RIDE_TX_CHAR         = '00000002-19ca-4651-86e5-fa29dcdd09d1';
-    const ZWIFT_RIDE_RX_CHAR         = '00000003-19ca-4651-86e5-fa29dcdd09d1';
-    const ZWIFT_RIDE_IND_CHAR        = '00000004-19ca-4651-86e5-fa29dcdd09d1';
-    const RIDE_ON_HANDSHAKE          = new Uint8Array([0x52, 0x69, 0x64, 0x65, 0x4f, 0x6e]); // "RideOn"
+    const RIDE_ON_HANDSHAKE          = new Uint8Array([0x52, 0x69, 0x64, 0x65, 0x4F, 0x6e]); // "RideOn"
+
+    const DEFAULT_IGNORED_HEXES = ['15', '19', '19 10 5F'];
 
     const DEFAULT_BUTTON_SEQUENCE = [
       { id: 'left_dpad_up',      label: 'Left D-Pad: UP',               strataAction: 'realism_up' },
@@ -403,8 +411,11 @@
 
       // Baseline & idle filtering
       ignoreIdle: true,
+      ignoreSingleByte: false,
       capturingBaseline: false,
-      baselineSignatures: new Map(), // key: `${charUuid}|${hex}` -> { charUuid, hex, bytes }
+      baselineSignatures: new Map(), // key: normalizedHex -> { charUuid, hex, bytes }
+      latestObservedHex: null,
+      lastCapturedPressHex: null,
       packetCount: 0,
 
       // Sequential Wizard State
@@ -424,154 +435,118 @@
       if (!navigator.bluetooth) {
         document.getElementById('ble-missing-banner').classList.remove('hidden');
       }
+      seedDefaultIgnoredPackets();
+      renderIgnoreChips();
       renderButtonSequenceList();
       updateWizardPromptUI();
       refreshExportOutput();
     });
 
-    /**
-     * Never returns "undefined" — safely formats Bluefy plain-object rejections,
-     * DOMExceptions, strings, or empty rejections.
-     */
-    function formatBleError(err) {
-      if (!navigator.bluetooth && !state.simMode) {
-        return 'Web Bluetooth API is unavailable in this browser (use Bluefy on iPadOS or Chrome/Edge).';
-      }
-      if (err === undefined || err === null) {
-        return 'Bluetooth operation rejected with an empty error (check iPadOS Settings → Bluefy → Bluetooth permission, or ensure controller is awake).';
-      }
-      if (typeof err === 'string') {
-        return err.trim() || 'Empty error string returned by Bluetooth stack.';
-      }
-      if (err instanceof Error) {
-        const name = err.name && err.name !== 'Error' ? `${err.name}: ` : '';
-        const msg = err.message || String(err);
-        return `${name}${msg}`;
-      }
-      if (typeof err === 'object') {
-        if (err.message) return `${err.name ? err.name + ': ' : ''}${err.message}`;
-        if (err.error) return formatBleError(err.error);
-        try {
-          const props = Object.getOwnPropertyNames(err);
-          if (props.length > 0) {
-            const serialized = JSON.stringify(err, props);
-            if (serialized && serialized !== '{}') return serialized;
-          }
-        } catch (_) {}
-      }
-      return String(err) || 'Unknown Bluetooth error';
-    }
-
-    function showToast(message, type = 'info') {
-      const container = document.getElementById('toast-container');
-      const styles = {
-        info: 'bg-slate-900 border-sky-500/50 text-sky-100',
-        success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-100',
-        warn: 'bg-amber-950/95 border-amber-500/50 text-amber-100',
-        error: 'bg-rose-950/95 border-rose-500/50 text-rose-100'
-      };
-      const el = document.createElement('div');
-      el.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-2xl text-xs sm:text-sm font-medium flex items-center justify-between gap-3 ${styles[type] || styles.info}`;
-      el.innerHTML = `<span>${escapeHtml(message)}</span><button onclick="this.parentElement.remove()" class="opacity-70 hover:opacity-100 px-1">✕</button>`;
-      container.appendChild(el);
-      setTimeout(() => { if (el.parentElement) el.remove(); }, 4500);
-    }
-
-    function escapeHtml(str) {
-      return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-    }
-
-    // ============================================================================
-    // 2. WEB BLUETOOTH CONNECTION & FULL GATT SERVICE DISCOVERY
-    // ============================================================================
-    async function toggleBleConnection() {
-      if (state.connected && state.device) {
-        try {
-          if (state.device.gatt && state.device.gatt.connected) {
-            state.device.gatt.disconnect();
-          }
-        } catch (_) {}
-        handleDisconnected();
-        return;
-      }
-
-      if (!navigator.bluetooth) {
-        showToast('Web Bluetooth not available here. Enable Demo Simulator or open in Bluefy / Chrome.', 'error');
-        return;
-      }
-
-      try {
-        logStream('SYS', 'Requesting Bluetooth device...');
-        let device = null;
-
-        // Try Zwift Ride service/name filter first, then cleanly fall back to acceptAllDevices
-        // for broad compatibility across Bluefy on iPadOS and desktop Chrome/Edge.
-        try {
-          device = await navigator.bluetooth.requestDevice({
-            filters: [
-              { namePrefix: 'Zwift' },
-              { services: [ZWIFT_RIDE_SERVICE_PRIMARY] },
-              { services: [ZWIFT_RIDE_SERVICE_LEGACY] }
-            ],
-            optionalServices: [
-              ZWIFT_RIDE_SERVICE_PRIMARY,
-              ZWIFT_RIDE_SERVICE_LEGACY,
-              '00001812-0000-1000-8000-00805f9b34fb', // HID
-              '0000180f-0000-1000-8000-00805f9b34fb', // Battery
-              '0000180a-0000-1000-8000-00805f9b34fb'  // Device Info
-            ]
-          });
-        } catch (filterErr) {
-          // If user explicitly cancelled the picker, stop here
-          if (filterErr && (filterErr.name === 'NotFoundError' || String(filterErr.message || '').toLowerCase().includes('cancel'))) {
-            logStream('SYS', 'Device selection cancelled by user.');
-            return;
-          }
-          // Fallback to acceptAllDevices for controllers with custom/unadvertised service UUIDs
-          logStream('SYS', 'Retrying scan with acceptAllDevices fallback...');
-          device = await navigator.bluetooth.requestDevice({
-            acceptAllDevices: true,
-            optionalServices: [
-              ZWIFT_RIDE_SERVICE_PRIMARY,
-              ZWIFT_RIDE_SERVICE_LEGACY,
-              '00001812-0000-1000-8000-00805f9b34fb',
-              '0000180f-0000-1000-8000-00805f9b34fb'
-            ]
-          });
+    function normalizeHexString(raw) {
+      if (!raw) return '';
+      const cleaned = String(raw).replace(/0x/gi, '').replace(/[^0-9a-fA-F]/g, ' ').trim().split(/\s+/).filter(Boolean);
+      const bytes = [];
+      for (const tok of cleaned) {
+        const pair = tok.length % 2 === 1 ? '0' + tok : tok;
+        for (let i = 0; i < pair.length; i += 2) {
+          const val = parseInt(pair.slice(i, i + 2), 16);
+          if (!Number.isNaN(val)) bytes.push(val);
         }
+      }
+      return bytesToHex(bytes);
+    }
 
-        if (!device) return;
+    function seedDefaultIgnoredPackets() {
+      DEFAULT_IGNORED_HEXES.forEach(h => {
+        const norm = normalizeHexString(h);
+        if (!norm) return;
+        const bytes = norm.split(' ').map(x => parseInt(x, 16));
+        state.baselineSignatures.set(norm, { charUuid: ZWIFT_RIDE_TX_CHAR, hex: norm, bytes });
+      });
+      document.getElementById('baseline-count').textContent = state.baselineSignatures.size;
+    }
 
-        // Turn off Demo Simulator if active
-        if (state.simMode) toggleSimulatorMode();
+    function isPacketIgnored(hex, bytes) {
+      if (state.ignoreIdle && state.baselineSignatures.has(hex)) return true;
+      if (state.ignoreSingleByte && Array.isArray(bytes) && bytes.length === 1) return true;
+      return false;
+    }
 
-        state.device = device;
-        device.addEventListener('gattserverdisconnected', handleDisconnected);
+    function renderIgnoreChips() {
+      const container = document.getElementById('ignore-chips-list');
+      if (!container) return;
+      const entries = Array.from(state.baselineSignatures.keys());
+      if (entries.length === 0) {
+        container.innerHTML = '<span class="text-[11px] font-mono text-slate-500">No ignored hex rules active.</span>';
+        return;
+      }
+      container.innerHTML = entries.map(hex => {
+        const isPrimary = hex === '15';
+        return `
+          <button type="button" onclick="removeIgnoredHex('${escapeHtml(hex)}')" title="Tap to remove ignored packet ${escapeHtml(hex)}" class="min-h-[30px] px-2.5 py-1 rounded-lg font-mono text-[11px] font-bold flex items-center gap-1.5 transition ${isPrimary ? 'bg-orange-500/20 border border-orange-500/50 text-orange-300 hover:bg-rose-950/70 hover:text-rose-300' : 'bg-slate-950 border border-slate-700 text-sky-300 hover:bg-rose-950/70 hover:text-rose-300'}">
+            <span>${escapeHtml(hex)}</span>
+            <span class="text-slate-400">×</span>
+          </button>
+        `;
+      }).join('');
+      document.getElementById('baseline-count').textContent = state.baselineSignatures.size;
+    }
 
-        logStream('SYS', `Connecting GATT to ${device.name || device.id || 'BLE Device'}...`);
-        const server = await device.gatt.connect();
-        state.server = server;
+    function addCustomIgnoredHex(e) {
+      e.preventDefault();
+      const input = document.getElementById('custom-ignore-hex-input');
+      const norm = normalizeHexString(input.value);
+      if (!norm) {
+        showToast('Enter valid hex byte(s), e.g. 15 or 19 10 5F.', 'warn');
+        return;
+      }
+      const bytes = norm.split(' ').map(x => parseInt(x, 16));
+      state.baselineSignatures.set(norm, {
+        charUuid: state.lastActiveCharUuid || ZWIFT_RIDE_TX_CHAR,
+        hex: norm,
+        bytes
+      });
+      input.value = '';
+      renderIgnoreChips();
+      refreshExportOutput();
+      showToast(`Ignoring packet "${norm}" during capture & verification.`, 'success');
+    }
 
-        await discoverAllServicesAndCharacteristics(server);
+    function ignoreLatestPacket() {
+      if (!state.latestObservedHex) {
+        showToast('No packet received yet to ignore.', 'warn');
+        return;
+      }
+      const norm = state.latestObservedHex;
+      const bytes = norm.split(' ').map(x => parseInt(x, 16));
+      state.baselineSignatures.set(norm, {
+        charUuid: state.lastActiveCharUuid || ZWIFT_RIDE_TX_CHAR,
+        hex: norm,
+        bytes
+      });
+      renderIgnoreChips();
+      refreshExportOutput();
+      showToast(`Added latest packet "${norm}" to ignore list.`, 'success');
+    }
 
-        state.connected = true;
-        updateConnectionUI(true, device.name || 'Zwift Ride Controller');
+    function removeIgnoredHex(hex) {
+      state.baselineSignatures.delete(hex);
+      renderIgnoreChips();
+      refreshExportOutput();
+      showToast(`Removed "${hex}" from ignore list.`, 'info');
+    }
 
-        // Automatically send Zwift Ride "RideOn" handshake if writable characteristic found
-        await sendZwiftRideHandshake(true);
-
-        // Automatically capture 600ms baseline so idle keepalives (0x19 / 0x15) are learned immediately
-        await captureBaselineWindow(600);
-
-        showToast(`Connected to ${device.name || 'BLE Controller'}!`, 'success');
-      } catch (err) {
-        const msg = formatBleError(err);
-        logStream('ERR', msg);
-        showToast(msg, 'error');
+    function toggleIgnoreSingleByte() {
+      state.ignoreSingleByte = !state.ignoreSingleByte;
+      const btn = document.getElementById('btn-toggle-single-byte');
+      if (state.ignoreSingleByte) {
+        btn.textContent = '1-Byte Noise: ON';
+        btn.className = 'min-h-[38px] px-3 rounded-xl bg-amber-600/20 border border-amber-500/50 text-[11px] font-mono font-bold text-amber-300 shrink-0 transition';
+        showToast('Ignoring all pure 1-byte packets.', 'info');
+      } else {
+        btn.textContent = '1-Byte Noise: OFF';
+        btn.className = 'min-h-[38px] px-3 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-[11px] font-mono font-bold text-slate-400 shrink-0 transition';
+        showToast('Only ignoring listed keepalive signatures.', 'info');
       }
     }
 
@@ -755,13 +730,68 @@
       document.getElementById('stream-counter').textContent = `${state.packetCount} pkts`;
 
       const hex = bytesToHex(bytes);
-      const sigKey = `${charUuid}|${hex}`;
+      state.latestObservedHex = hex;
 
-      // 1. If actively sampling baseline, record this packet signature as idle
+      // 1. If actively sampling baseline window, record unique non-empty packets as ignored idle
       if (state.capturingBaseline) {
-        state.baselineSignatures.set(sigKey, { charUuid, hex, bytes: [...bytes] });
-        document.getElementById('baseline-count').textContent = state.baselineSignatures.size;
+        if (!state.baselineSignatures.has(hex)) {
+          state.baselineSignatures.set(hex, { charUuid, hex, bytes: [...bytes] });
+          renderIgnoreChips();
+        }
         return;
+      }
+
+      // 2. Check if this packet is in the Ignored Keepalive / Noise list (e.g. "15", "19", "19 10 5F")
+      const ignored = isPacketIgnored(hex, bytes);
+      if (ignored) {
+        // Clear held-press lock once a keepalive/idle frame returns so future presses work cleanly
+        state.lastCapturedPressHex = null;
+        logStream('IGNORED', `${shortUuid(charUuid)} | ${hex} (keepalive/noise skipped)`);
+        return;
+      }
+
+      // 3. Compute diff against closest baseline packet on same characteristic
+      const diff = computePacketDiff(charUuid, bytes);
+      state.lastActiveCharUuid = charUuid;
+      document.getElementById('active-tx-uuid').textContent = shortUuid(charUuid);
+
+      // Update Inspector Card
+      document.getElementById('last-pkt-time').textContent = new Date().toTimeString().split(' ')[0];
+      document.getElementById('inspector-hex').textContent = hex;
+      document.getElementById('inspector-bytes').textContent = `[${bytes.join(', ')}] • u32: 0x${diff.uint32Hex}`;
+      document.getElementById('inspector-diff').textContent = diff.summary;
+
+      // Append to Raw Packet Stream
+      logStream('RX', `${shortUuid(charUuid)} | ${hex} | ${diff.summary}`);
+
+      // 4. Live Verification Mode check (strictly non-ignored packets)
+      if (state.verifyMode) {
+        verifyIncomingPacket(charUuid, hex, bytes, diff);
+      }
+
+      // 5. Guided Sequential Button Recorder check (strictly non-ignored + settle window + anti-repeat while held)
+      if (state.isRecording && Date.now() >= state.debounceUntil) {
+        if (state.lastCapturedPressHex === hex) {
+          return; // Ignore repeated identical packet while button is held down
+        }
+        recordButtonCapture(charUuid, hex, bytes, diff);
+      }
+    }
+
+    function computePacketDiff(charUuid, bytes) {
+      // Find a baseline packet for the same characteristic (prefer matching opcode bytes[0])
+      let baseBytes = null;
+      for (const entry of state.baselineSignatures.values()) {
+        if (entry.charUuid === charUuid) {
+          if (entry.bytes[0] === bytes[0]) {
+            baseBytes = entry.bytes;
+            break;
+          }
+          if (!baseBytes) baseBytes = entry.bytes;
+        }
+      }
+      if (!baseBytes && state.baselineSignatures.size > 0) {
+        baseBytes = state.baselineSignatures.values().next().value.bytes;
       }
 
       // 2. Auto-learn common Zwift Ride keepalive opcodes (0x15 / 0x19) if single-byte or unchanged idle
@@ -888,8 +918,8 @@
         logStream('SYS', `Sampling baseline idle packets for ${durationMs}ms (do not press buttons)...`);
         setTimeout(() => {
           state.capturingBaseline = false;
-          document.getElementById('baseline-count').textContent = state.baselineSignatures.size;
-          logStream('SYS', `Baseline capture complete (${state.baselineSignatures.size} idle signature(s) stored).`);
+          renderIgnoreChips();
+          logStream('SYS', `Baseline capture complete (${state.baselineSignatures.size} ignored signature(s) active).`);
           resolve();
         }, durationMs);
       });
@@ -910,8 +940,10 @@
 
     function clearLearnedBaselines() {
       state.baselineSignatures.clear();
-      document.getElementById('baseline-count').textContent = '0';
-      showToast('Baseline signatures cleared.', 'info');
+      seedDefaultIgnoredPackets();
+      renderIgnoreChips();
+      refreshExportOutput();
+      showToast('Reset ignored packets to defaults (15, 19, 19 10 5F).', 'info');
     }
 
     function logStream(tag, text) {
@@ -925,10 +957,12 @@
         SUB: 'text-emerald-400',
         ERR: 'text-rose-400',
         WARN: 'text-amber-300',
-        SYS: 'text-purple-400'
+        SYS: 'text-purple-400',
+        IGNORED: 'text-slate-500'
       };
       const row = document.createElement('div');
-      row.innerHTML = `<span class="text-slate-500">[${ts}]</span> <span class="font-bold ${colors[tag] || 'text-slate-300'}">${tag}</span> <span class="text-slate-200">${escapeHtml(text)}</span>`;
+      row.className = tag === 'IGNORED' ? 'opacity-65' : '';
+      row.innerHTML = `<span class="text-slate-600">[${ts}]</span> <span class="font-bold ${colors[tag] || 'text-slate-300'}">[${tag}]</span> <span class="${tag === 'IGNORED' ? 'text-slate-500' : 'text-slate-200'}">${escapeHtml(text)}</span>`;
       box.appendChild(row);
       while (box.children.length > 90) box.removeChild(box.firstChild);
       box.scrollTop = box.scrollHeight;
@@ -967,7 +1001,8 @@
 
       // Sample 450ms baseline first so keepalive frames don't trigger step 1
       await captureBaselineWindow(450);
-      state.debounceUntil = Date.now() + 100;
+      state.lastCapturedPressHex = null;
+      state.debounceUntil = Date.now() + 250;
       updateWizardPromptUI();
     }
 
@@ -1012,17 +1047,24 @@
         recordedAt: new Date().toISOString()
       };
 
-      // 650ms debounce prevents button-release packets from overwriting the next button
-      state.debounceUntil = Date.now() + 650;
+      state.lastCapturedPressHex = hex;
+      // 250ms settle/debounce window prevents rapid bounce packets from filling subsequent slots
+      state.debounceUntil = Date.now() + 250;
 
       showToast(`Captured "${target.label}" → ${diff.summary}`, 'success');
       renderButtonSequenceList();
       refreshExportOutput();
 
-      // Advance to next unmapped button or next sequential index
-      if (state.currentIndex < state.buttons.length - 1) {
-        state.currentIndex++;
-        updateWizardPromptUI();
+        // Seed realistic Zwift Ride idle keepalive packet (0x19) and constant "15" keepalive
+        seedDefaultIgnoredPackets();
+        renderIgnoreChips();
+
+        // Emit periodic "15" keepalive frames every 400ms to verify keepalives are ignored while mapping
+        state.simInterval = setInterval(() => {
+          processIncomingPacket(ZWIFT_RIDE_TX_CHAR, [0x15]);
+        }, 400);
+
+        logStream('SYS', 'Demo Simulator enabled (emitting 15 keepalive packets).');
       } else {
         stopWizardRecording();
         showToast('All buttons in sequence recorded! Copy or download your config below.', 'success');
