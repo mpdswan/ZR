@@ -153,11 +153,16 @@
               <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400"></i>
               <span>Keepalive Filter &amp; Capture Mode</span>
             </div>
-            <div class="text-xs text-slate-400 mt-0.5">Blocks exact keepalives (<code class="text-orange-400">15</code> &amp; <code class="text-sky-400">19</code>) while letting multi-byte &amp; active frames (like <code class="text-emerald-400">19 10 5F</code>) through.</div>
+            <div class="text-xs text-slate-400 mt-0.5">Ignores exact keepalive <code class="text-orange-400">15</code> by default while passing <code class="text-emerald-400">19</code> &amp; multi-byte frames through.</div>
           </div>
-          <button type="button" onclick="ignoreLatestPacket()" id="btn-ignore-latest" class="min-h-[38px] px-3 rounded-xl bg-orange-600/20 hover:bg-orange-600/30 border border-orange-500/40 text-[11px] font-mono font-bold text-orange-300 shrink-0 transition" title="Add latest packet hex to exact ignore list">
-            + Ignore Latest
-          </button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="toggleQuickIgnoreHex('19')" id="btn-toggle-ignore-19" class="min-h-[38px] px-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[11px] font-mono font-bold text-slate-300 transition" title="Toggle whether exact packet 19 is ignored">
+              Ignore 19: OFF
+            </button>
+            <button type="button" onclick="ignoreLatestPacket()" id="btn-ignore-latest" class="min-h-[38px] px-3 rounded-xl bg-orange-600/20 hover:bg-orange-600/30 border border-orange-500/40 text-[11px] font-mono font-bold text-orange-300 transition" title="Add latest packet hex to exact ignore list">
+              + Ignore Latest
+            </button>
+          </div>
         </div>
 
         <!-- Filter Mode Selector -->
@@ -188,8 +193,8 @@
         </div>
 
         <div class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 font-mono text-[11px] flex items-center justify-between gap-2">
-          <span class="text-slate-400">Exact Keepalive Rules: <strong id="baseline-count" class="text-orange-400">2</strong></span>
-          <button type="button" onclick="clearLearnedBaselines()" class="text-slate-400 hover:text-emerald-400 underline">Reset to 15 &amp; 19</button>
+          <span class="text-slate-400">Exact Keepalive Rules: <strong id="baseline-count" class="text-orange-400">1</strong></span>
+          <button type="button" onclick="clearLearnedBaselines()" class="text-slate-400 hover:text-emerald-400 underline">Reset to 15 Only</button>
         </div>
       </div>
     </section>
@@ -393,8 +398,20 @@
     const ZWIFT_RIDE_RX_CHAR         = '00000003-19ca-4651-86e5-fa29dcdd09d1';
     const RIDE_ON_HANDSHAKE          = new Uint8Array([0x52, 0x69, 0x64, 0x65, 0x4F, 0x6e]); // "RideOn"
 
-    // Default single-byte keepalive packets only (never block multi-byte frames like 19 10 5F)
-    const DEFAULT_IGNORED_HEXES = ['15', '19'];
+    // Broad Web Bluetooth service list for reliable scanning across Bluefy & Chrome/Edge
+    const BLE_OPTIONAL_SERVICES = [
+      ZWIFT_RIDE_SERVICE_PRIMARY,
+      ZWIFT_RIDE_SERVICE_LEGACY,
+      'heart_rate',
+      'cycling_power',
+      'cycling_speed_and_cadence',
+      'fitness_machine',
+      'battery_service',
+      'device_information'
+    ];
+
+    // Default single-byte keepalive packets only (19 is NOT ignored by default so button frames starting with 19 pass through)
+    const DEFAULT_IGNORED_HEXES = ['15'];
 
     const DEFAULT_BUTTON_SEQUENCE = [
       { id: 'left_dpad_up',      label: 'Left D-Pad: UP',               strataAction: 'realism_up' },
@@ -468,7 +485,8 @@
       if (mode === 'exact_keepalive') {
         if (state.baselineSignatures.size === 0) seedDefaultIgnoredPackets();
         renderIgnoreChips();
-        showToast('Filter Mode: Exact Keepalive Only (15 & 19).', 'info');
+        syncIgnore19ButtonUI();
+        showToast('Filter Mode: Exact Keepalive Only (15 ignored by default).', 'info');
       } else if (mode === 'baseline_idle') {
         state.restingIdleHex = null;
         showToast('Filter Mode: Ignore Baseline Idle (learns 1.5s resting frame).', 'info');
@@ -584,11 +602,12 @@
     }
 
     function formatBleError(err) {
-      if (!err) return 'Empty BLE rejection (check iPadOS Settings → Bluefy → Bluetooth)';
+      if (!err) return 'Empty BLE rejection (check iPadOS Settings -> Bluefy -> Bluetooth or device proximity)';
       if (typeof err === 'string') return err;
       if (err.message) return `${err.name || 'Error'}: ${err.message}`;
       try {
-        return JSON.stringify(err, Object.getOwnPropertyNames(err));
+        const serialized = JSON.stringify(err, Object.getOwnPropertyNames(err));
+        return serialized && serialized !== '{}' ? serialized : String(err);
       } catch (_) {
         return String(err);
       }
@@ -653,13 +672,48 @@
       container.innerHTML = entries.map(hex => {
         const isPrimary = hex === '15' || hex === '19';
         return `
-          <button type="button" onclick="removeIgnoredHex('${escapeHtml(hex)}')" title="Tap to remove ignored packet ${escapeHtml(hex)}" class="min-h-[32px] px-2.5 py-1 rounded-lg font-mono text-[11px] font-bold flex items-center gap-1.5 transition ${isPrimary ? 'bg-orange-500/20 border border-orange-500/50 text-orange-300 hover:bg-rose-950/70 hover:text-rose-300' : 'bg-slate-950 border border-slate-700 text-sky-300 hover:bg-rose-950/70 hover:text-rose-300'}">
+          <button type="button" onclick="removeIgnoredHex('${escapeHtml(hex)}')" title="Tap to un-ignore exact packet ${escapeHtml(hex)}" class="min-h-[32px] px-2.5 py-1 rounded-lg font-mono text-[11px] font-bold flex items-center gap-1.5 transition ${isPrimary ? 'bg-orange-500/20 border border-orange-500/50 text-orange-300 hover:bg-rose-950/70 hover:text-rose-300' : 'bg-slate-950 border border-slate-700 text-sky-300 hover:bg-rose-950/70 hover:text-rose-300'}">
             <span>${escapeHtml(hex)}</span>
             <span class="text-slate-400">×</span>
           </button>
         `;
       }).join('');
-      document.getElementById('baseline-count').textContent = state.baselineSignatures.size;
+      syncIgnore19ButtonUI();
+    }
+
+    function syncIgnore19ButtonUI() {
+      const btn19 = document.getElementById('btn-toggle-ignore-19');
+      if (!btn19) return;
+      const active = state.filterMode !== 'capture_all' && state.baselineSignatures.has('19');
+      if (active) {
+        btn19.textContent = 'Ignore 19: ON';
+        btn19.className = 'min-h-[38px] px-2.5 rounded-xl bg-amber-600/25 border border-amber-500/50 text-[11px] font-mono font-bold text-amber-300 transition';
+      } else {
+        btn19.textContent = 'Ignore 19: OFF';
+        btn19.className = 'min-h-[38px] px-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[11px] font-mono font-bold text-slate-300 transition';
+      }
+    }
+
+    function toggleQuickIgnoreHex(hexRaw) {
+      const norm = normalizeHexString(hexRaw);
+      if (!norm) return;
+      if (state.filterMode === 'capture_all') {
+        setFilterMode('exact_keepalive');
+      }
+      if (state.baselineSignatures.has(norm)) {
+        state.baselineSignatures.delete(norm);
+        showToast(`Stopped ignoring exact packet "${norm}".`, 'info');
+      } else {
+        const bytes = norm.split(' ').map(x => parseInt(x, 16));
+        state.baselineSignatures.set(norm, {
+          charUuid: state.lastActiveCharUuid || ZWIFT_RIDE_TX_CHAR,
+          hex: norm,
+          bytes
+        });
+        showToast(`Now ignoring exact packet "${norm}".`, 'success');
+      }
+      renderIgnoreChips();
+      refreshExportOutput();
     }
 
     function addCustomIgnoredHex(e) {
@@ -724,29 +778,76 @@
     // 2. WEB BLUETOOTH CONNECTION & SERVICE DISCOVERY
     // ============================================================================
     async function toggleBleConnection() {
+      return connectBleController();
+    }
+
+    async function connectBleController() {
       if (state.connected && state.device) {
-        try { state.device.gatt.disconnect(); } catch (_) {}
+        try {
+          if (state.device.gatt && state.device.gatt.connected) {
+            state.device.gatt.disconnect();
+          }
+        } catch (err) {
+          logStream('WARN', `Disconnect warning: ${formatBleError(err)}`);
+        }
         handleDisconnected();
         return;
       }
 
-      if (!navigator.bluetooth) {
-        showToast('Web Bluetooth unavailable in this browser. Use Bluefy on iPadOS or Chrome/Edge.', 'error');
+      if (!navigator.bluetooth || typeof navigator.bluetooth.requestDevice !== 'function') {
+        const msg = 'Web Bluetooth API not available in this browser. Open in Bluefy on iPadOS or Chrome/Edge on desktop/Android.';
+        logStream('ERR', msg);
+        showToast(msg, 'error');
         return;
       }
 
       try {
-        logStream('SYS', 'Scanning for Zwift Ride / BLE Controller...');
-        const device = await navigator.bluetooth.requestDevice({
+        logStream('SYS', 'Opening Web Bluetooth device picker...');
+        showToast('Scanning for BLE controllers & sensors...', 'info');
+
+        // Broad permissive scan options compatible with Bluefy and desktop Chromium
+        const requestOptions = {
           acceptAllDevices: true,
-          optionalServices: [ZWIFT_RIDE_SERVICE_PRIMARY, ZWIFT_RIDE_SERVICE_LEGACY]
-        });
+          optionalServices: BLE_OPTIONAL_SERVICES
+        };
+
+        let device = null;
+        try {
+          device = await navigator.bluetooth.requestDevice(requestOptions);
+        } catch (optErr) {
+          // Fallback if a Web Bluetooth bridge rejects optionalServices array format
+          if (optErr && optErr.name !== 'NotFoundError') {
+            logStream('WARN', `Retrying requestDevice with minimal options: ${formatBleError(optErr)}`);
+            device = await navigator.bluetooth.requestDevice({
+              acceptAllDevices: true,
+              optionalServices: [ZWIFT_RIDE_SERVICE_PRIMARY, ZWIFT_RIDE_SERVICE_LEGACY]
+            });
+          } else {
+            throw optErr;
+          }
+        }
+
+        if (!device) {
+          logStream('WARN', 'No BLE device selected.');
+          return;
+        }
 
         state.device = device;
+        try {
+          device.removeEventListener('gattserverdisconnected', handleDisconnected);
+        } catch (_) {}
         device.addEventListener('gattserverdisconnected', handleDisconnected);
+
+        const deviceLabel = (device.name && device.name.trim()) ? device.name.trim() : 'BLE Controller';
+        logStream('SYS', `Connecting GATT to ${deviceLabel}...`);
+
+        if (!device.gatt) {
+          throw new Error('Selected device does not expose a GATT server.');
+        }
 
         const server = await device.gatt.connect();
         state.server = server;
+        logStream('SUB', `GATT connected to ${deviceLabel}`);
 
         await discoverAllServicesAndCharacteristics(server);
         await sendZwiftRideHandshake(true);
@@ -754,12 +855,15 @@
         if (state.simMode) toggleSimulatorMode();
 
         state.connected = true;
-        updateConnectionUI(true, device.name || 'BLE Controller');
-        showToast(`Connected to ${device.name || 'BLE Controller'}!`, 'success');
+        updateConnectionUI(true, deviceLabel);
+        showToast(`Connected to ${deviceLabel}!`, 'success');
       } catch (err) {
-        if (err && err.name === 'NotFoundError') return;
+        if (err && err.name === 'NotFoundError') {
+          logStream('SYS', 'Bluetooth scan cancelled or no matching device chosen.');
+          return;
+        }
         const msg = formatBleError(err);
-        logStream('ERR', msg);
+        logStream('ERR', `Scan/Connect failed: ${msg}`);
         showToast(`BLE Error: ${msg}`, 'error');
       }
     }
@@ -770,39 +874,63 @@
       state.writeCharacteristics = [];
 
       let services = [];
-      try {
-        services = await server.getPrimaryServices();
-      } catch (_) {
-        for (const uuid of [ZWIFT_RIDE_SERVICE_PRIMARY, ZWIFT_RIDE_SERVICE_LEGACY]) {
-          try {
-            const svc = await server.getPrimaryService(uuid);
-            if (svc) services.push(svc);
-          } catch (_) {}
+      if (server && typeof server.getPrimaryServices === 'function') {
+        try {
+          services = await server.getPrimaryServices();
+        } catch (svcErr) {
+          logStream('WARN', `getPrimaryServices() fallback triggered: ${formatBleError(svcErr)}`);
         }
       }
 
+      // Fallback probe for browsers/polyfulls where getPrimaryServices() throws or returns empty
+      if (!Array.isArray(services) || services.length === 0) {
+        services = [];
+        for (const svcUuid of BLE_OPTIONAL_SERVICES) {
+          try {
+            const svc = await server.getPrimaryService(svcUuid);
+            if (svc) services.push(svc);
+          } catch (_) {
+            // Service not present on this peripheral; continue safely
+          }
+        }
+      }
+
+      if (!services.length) {
+        logStream('WARN', 'No GATT primary services exposed or accessible yet.');
+      }
+
       for (const svc of services) {
+        if (!svc || !svc.uuid) continue;
         state.discoveredServices.push(svc.uuid);
+
         let chars = [];
         try {
           chars = await svc.getCharacteristics();
-        } catch (err) {
-          logStream('WARN', `Could not read chars for service ${shortUuid(svc.uuid)}: ${formatBleError(err)}`);
+        } catch (charErr) {
+          logStream('WARN', `Characteristic read skipped for ${shortUuid(svc.uuid)}: ${formatBleError(charErr)}`);
           continue;
         }
 
         for (const ch of chars) {
+          if (!ch) continue;
           const props = ch.properties || {};
+
           if (props.notify || props.indicate) {
             try {
-              await ch.startNotifications();
+              if (typeof ch.startNotifications === 'function') {
+                await ch.startNotifications();
+              }
+              try {
+                ch.removeEventListener('characteristicvaluechanged', onCharacteristicNotification);
+              } catch (_) {}
               ch.addEventListener('characteristicvaluechanged', onCharacteristicNotification);
               state.notifyCharacteristics.push(ch);
-              logStream('SUB', `Subscribed to ${shortUuid(ch.uuid)} (${props.notify ? 'notify' : 'indicate'})`);
+              logStream('SUB', `Listening (${props.notify ? 'notify' : 'indicate'}) on ${shortUuid(ch.uuid)}`);
             } catch (subErr) {
-              logStream('WARN', `Notify failed on ${shortUuid(ch.uuid)}: ${formatBleError(subErr)}`);
+              logStream('WARN', `Notify setup failed on ${shortUuid(ch.uuid)}: ${formatBleError(subErr)}`);
             }
           }
+
           if (props.write || props.writeWithoutResponse) {
             state.writeCharacteristics.push(ch);
           }
@@ -826,21 +954,24 @@
 
       // Prioritize Zwift Ride control characteristic 00000003-..., otherwise try all writable chars
       const prioritized = [
-        ...state.writeCharacteristics.filter(c => c.uuid.toLowerCase() === ZWIFT_RIDE_RX_CHAR),
-        ...state.writeCharacteristics.filter(c => c.uuid.toLowerCase() !== ZWIFT_RIDE_RX_CHAR)
+        ...state.writeCharacteristics.filter(c => c.uuid && c.uuid.toLowerCase() === ZWIFT_RIDE_RX_CHAR),
+        ...state.writeCharacteristics.filter(c => !c.uuid || c.uuid.toLowerCase() !== ZWIFT_RIDE_RX_CHAR)
       ];
 
       let sentCount = 0;
       for (const ch of prioritized) {
+        const props = ch.properties || {};
         try {
-          if (ch.properties.writeWithoutResponse && ch.writeValueWithoutResponse) {
+          if (props.writeWithoutResponse && typeof ch.writeValueWithoutResponse === 'function') {
             await ch.writeValueWithoutResponse(RIDE_ON_HANDSHAKE);
-          } else if (ch.writeValue) {
+          } else if (typeof ch.writeValue === 'function') {
             await ch.writeValue(RIDE_ON_HANDSHAKE);
+          } else {
+            continue;
           }
           sentCount++;
-          logStream('TX', `Sent RideOn handshake to ${shortUuid(ch.uuid)} → 52 69 64 65 4F 6E`);
-          break; // Stop once accepted by the control characteristic
+          logStream('TX', `Sent RideOn handshake to ${shortUuid(ch.uuid)} -> 52 69 64 65 4F 6E`);
+          break;
         } catch (err) {
           logStream('WARN', `Handshake write skipped on ${shortUuid(ch.uuid)}: ${formatBleError(err)}`);
         }
@@ -1022,7 +1153,7 @@
       setFilterMode('exact_keepalive');
       renderIgnoreChips();
       refreshExportOutput();
-      showToast('Reset keepalive filter to exact single-byte 15 & 19.', 'info');
+      showToast('Reset keepalive filter to exact 15 only (19 is not ignored).', 'info');
     }
 
     function logStream(tag, text) {
@@ -1089,16 +1220,16 @@
 
     function stopWizardRecording() {
       state.isRecording = false;
-      state.lastCapturedSlotIdx = null;
-      updateWizardPromptUI();
-    }
+        // Seed realistic Zwift Ride keepalive packet (15) while keeping 19 active
+        seedDefaultIgnoredPackets();
+        renderIgnoreChips();
 
-    function selectWizardStep(index) {
-      state.currentIndex = Math.max(0, Math.min(state.buttons.length - 1, index));
-      state.lastCapturedPressHex = null;
-      state.lastCapturedSlotIdx = null;
-      if (!state.isRecording && (state.connected || state.simMode)) {
-        toggleWizardRecording();
+        // Emit periodic 15 keepalive frames every 600ms to verify keepalive filtering
+        state.simInterval = setInterval(() => {
+          processIncomingPacket(ZWIFT_RIDE_TX_CHAR, [0x15]);
+        }, 600);
+
+        logStream('SYS', 'Demo Simulator enabled (emitting 15 keepalive packets; 19 allowed).');
       } else {
         updateWizardPromptUI();
         renderButtonSequenceList();
