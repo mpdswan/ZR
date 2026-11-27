@@ -402,6 +402,8 @@
     const BLE_OPTIONAL_SERVICES = [
       ZWIFT_RIDE_SERVICE_PRIMARY,
       ZWIFT_RIDE_SERVICE_LEGACY,
+      '0000fefb-0000-1000-8000-00805f9b34fb', // Zwift custom BLE service
+      '6e400001-b5a3-f393-e0a9-e50e24dcca9e', // Nordic UART Service (NUS)
       'heart_rate',
       'cycling_power',
       'cycling_speed_and_cadence',
@@ -457,6 +459,12 @@
       buttons: DEFAULT_BUTTON_SEQUENCE.map(b => ({ ...b, capture: null })),
       currentIndex: 0,
       isRecording: false,
+      capturingBaseline: false,
+      lastCapturedPressHex: null,
+      lastCapturedSlotIdx: null,
+      lastCapturedAt: 0,
+      debounceUntil: 0,
+      packetCount: 0,
       verifyMode: false,
       exportTab: 'json'
     };
@@ -477,6 +485,96 @@
       updateWizardPromptUI();
       refreshExportOutput();
     });
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function bytesToHex(bytes) {
+      if (!Array.isArray(bytes) || bytes.length === 0) return '';
+      return bytes.map(b => (Number(b) & 0xff).toString(16).padStart(2, '0').toUpperCase()).join(' ');
+    }
+
+    function computePacketDiff(charUuid, bytes) {
+      const hex = bytesToHex(bytes);
+      const uint32Val =
+        ((bytes[0] ?? 0) << 24) |
+        ((bytes[1] ?? 0) << 16) |
+        ((bytes[2] ?? 0) << 8) |
+        (bytes[3] ?? 0);
+      const uint32Hex = (uint32Val >>> 0).toString(16).padStart(8, '0').toUpperCase();
+
+      const changedIndices = [];
+      const changedMasks = [];
+      const parts = [];
+
+      // Compare against learned baseline packet if available on this characteristic
+      let refBytes = null;
+      for (const base of state.baselineSignatures.values()) {
+        if (!base.charUuid || base.charUuid === charUuid) {
+          refBytes = base.bytes;
+          break;
+        }
+      }
+
+      if (Array.isArray(refBytes) && refBytes.length > 0) {
+        const len = Math.max(bytes.length, refBytes.length);
+        for (let i = 0; i < len; i++) {
+          const cur = bytes[i] ?? 0;
+          const prev = refBytes[i] ?? 0;
+          const xorMask = (cur ^ prev) & 0xff;
+          if (xorMask !== 0) {
+            changedIndices.push(i);
+            changedMasks.push({
+              byteIndex: i,
+              baselineByte: prev,
+              capturedByte: cur,
+              xorMask
+            });
+            const bits = [];
+            for (let bit = 0; bit < 8; bit++) {
+              if ((xorMask & (1 << bit)) !== 0) bits.push(bit);
+            }
+            parts.push(`B[${i}] ^ 0x${xorMask.toString(16).toUpperCase().padStart(2, '0')} (Bit ${bits.join(',')})`);
+          }
+        }
+      }
+
+      if (parts.length === 0) {
+        for (let i = 0; i < bytes.length; i++) {
+          const val = bytes[i] & 0xff;
+          if (val !== 0) {
+            changedIndices.push(i);
+            changedMasks.push({
+              byteIndex: i,
+              baselineByte: 0,
+              capturedByte: val,
+              xorMask: val
+            });
+            const bits = [];
+            for (let bit = 0; bit < 8; bit++) {
+              if ((val & (1 << bit)) !== 0) bits.push(bit);
+            }
+            parts.push(`B[${i}]=0x${val.toString(16).toUpperCase().padStart(2, '0')} (Bit ${bits.join(',')})`);
+          }
+        }
+      }
+
+      const summary = parts.length > 0 ? parts.join(' | ') : `Exact Hex Signature (${hex})`;
+      return {
+        hex,
+        uint32Hex,
+        changedIndices,
+        changedMasks,
+        summary
+      };
+    }
+
     function setFilterMode(mode) {
       state.filterMode = mode;
       const selectEl = document.getElementById('filter-mode-select');
@@ -1150,6 +1248,219 @@
       state.baselineSignatures.clear();
       state.restingIdleHex = null;
       seedDefaultIgnoredPackets();
+      const countEl = document.getElementById('baseline-count');
+      if (countEl) countEl.textContent = String(state.baselineSignatures.size);
+    }
+
+    function renderIgnoreChips() {
+
+    function logStream(tag, text) {
+      const box = document.getElementById('raw-packet-stream');
+      if (!box) return;
+      const now = new Date();
+      const ts = now.toTimeString().split(' ')[0] + '.' + String(now.getMilliseconds()).padStart(3, '0');
+      const colors = {
+        ACTIVE: 'text-sky-400',
+        CAPTURED: 'text-emerald-400',
+        RX: 'text-sky-400',
+        TX: 'text-amber-400',
+        SUB: 'text-emerald-400',
+        ERR: 'text-rose-400',
+        WARN: 'text-amber-300',
+        SYS: 'text-purple-400',
+        IGNORED: 'text-slate-500'
+      };
+      const row = document.createElement('div');
+      row.className = tag === 'IGNORED' ? 'opacity-65' : '';
+      row.innerHTML = `<span class="text-slate-600">[${ts}]</span> <span class="font-bold ${colors[tag] || 'text-slate-300'}">[${tag}]</span> <span class="${tag === 'IGNORED' ? 'text-slate-500' : 'text-slate-200'}">${escapeHtml(text)}</span>`;
+      box.appendChild(row);
+      while (box.children.length > 90) box.removeChild(box.firstChild);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function clearPacketStream() {
+      state.packetCount = 0;
+      document.getElementById('stream-counter').textContent = '0 pkts';
+      document.getElementById('raw-packet-stream').innerHTML = '<div class="text-slate-500">[CLEARED] Waiting for incoming packets...</div>';
+    }
+
+    // ============================================================================
+    // 2. WEB BLUETOOTH CONNECTION & SERVICE DISCOVERY
+    // ============================================================================
+    function toggleBleConnection() {
+      return connectBleController();
+    }
+
+    function connectBleController() {
+      if (state.connected && state.device) {
+        try {
+          if (state.device.gatt && state.device.gatt.connected) {
+            state.device.gatt.disconnect();
+          }
+        } catch (err) {
+          logStream('WARN', `Disconnect warning: ${formatBleError(err)}`);
+        }
+        handleDisconnected();
+        return;
+      }
+
+      if (!navigator.bluetooth || typeof navigator.bluetooth.requestDevice !== 'function') {
+        const msg = 'Web Bluetooth API not available in this browser. Open in Bluefy on iPadOS or Chrome/Edge on desktop/Android.';
+        logStream('ERR', msg);
+        showToast(msg, 'error');
+        return;
+      }
+
+      logStream('SYS', 'Requesting Web Bluetooth device...');
+      showToast('Scanning for Zwift Ride & BLE controllers...', 'info');
+
+      // Synchronous call directly inside user gesture handler for Bluefy & Chrome/Edge
+      let requestPromise;
+      try {
+        requestPromise = navigator.bluetooth.requestDevice({
+          acceptAllDevices: true,
+          optionalServices: BLE_OPTIONAL_SERVICES
+        });
+      } catch (syncErr) {
+        const msg = formatBleError(syncErr);
+        logStream('ERR', `requestDevice failed: ${msg}`);
+        showToast(`BLE Scan Error: ${msg}`, 'error');
+        return;
+      }
+
+      Promise.resolve(requestPromise)
+        .then(async (device) => {
+          if (!device) {
+            logStream('WARN', 'No BLE device returned by browser.');
+            return;
+          }
+
+          state.device = device;
+          try {
+            device.removeEventListener('gattserverdisconnected', handleDisconnected);
+          } catch (_) {}
+          device.addEventListener('gattserverdisconnected', handleDisconnected);
+
+          const deviceLabel = (device.name && device.name.trim()) ? device.name.trim() : 'BLE Controller';
+          logStream('SYS', `Selected ${deviceLabel}. Connecting GATT...`);
+
+          if (!device.gatt || typeof device.gatt.connect !== 'function') {
+            throw new Error('Selected device does not expose a GATT server.');
+          }
+
+          let server = null;
+          try {
+            server = await device.gatt.connect();
+          } catch (gattErr) {
+            throw new Error(`GATT connect failed: ${formatBleError(gattErr)}`);
+          }
+
+          state.server = server;
+          logStream('SUB', `GATT connected to ${deviceLabel}`);
+
+          try {
+            await discoverAllServicesAndCharacteristics(server);
+          } catch (discErr) {
+            logStream('WARN', `Service discovery partial error: ${formatBleError(discErr)}`);
+          }
+
+          try {
+            await sendZwiftRideHandshake(true);
+          } catch (hsErr) {
+            logStream('WARN', `Handshake skipped/error: ${formatBleError(hsErr)}`);
+          }
+
+          if (state.simMode) {
+            try { toggleSimulatorMode(); } catch (_) {}
+          }
+
+          state.connected = true;
+          updateConnectionUI(true, deviceLabel);
+          showToast(`Connected to ${deviceLabel}!`, 'success');
+        })
+        .catch((err) => {
+          if (err && err.name === 'NotFoundError') {
+            logStream('SYS', 'Bluetooth picker cancelled or no device chosen.');
+            return;
+          }
+          const msg = formatBleError(err);
+          logStream('ERR', `BLE connection failed: ${msg}`);
+          showToast(`BLE Error: ${msg}`, 'error');
+        });
+    }
+
+    async function discoverAllServicesAndCharacteristics(server) {
+      // Update Inspector Card
+      document.getElementById('last-pkt-time').textContent = new Date().toTimeString().split(' ')[0];
+      document.getElementById('inspector-hex').textContent = hex;
+      document.getElementById('inspector-bytes').textContent = `[${bytes.join(', ')}] • u32: 0x${diff.uint32Hex}`;
+      document.getElementById('inspector-diff').textContent = diff.summary;
+
+      try {
+        window.dispatchEvent(new CustomEvent('strata:packet-seen', { detail: { charUuid, hex, bytes, diff } }));
+      } catch (_) {}
+
+      // 3. Guided Sequential Button Recorder check
+      let capturedNow = false;
+      if (state.isRecording && !state.capturingBaseline) {
+        const now = Date.now();
+        const isMultiPartFollowUp =
+          state.lastCapturedSlotIdx === state.currentIndex &&
+          state.lastCapturedPressHex !== null &&
+          state.lastCapturedPressHex !== hex &&
+          (now - state.lastCapturedAt) <= 120;
+
+        if (now >= state.debounceUntil && (state.lastCapturedPressHex !== hex || isMultiPartFollowUp)) {
+          recordButtonCapture(charUuid, hex, bytes, diff, isMultiPartFollowUp);
+          capturedNow = true;
+        }
+      }
+
+      // Append to Raw Packet Stream with clear status tag
+      const streamTag = capturedNow ? 'CAPTURED' : 'ACTIVE';
+      logStream(streamTag, `${shortUuid(charUuid)} | ${hex} | ${diff.summary}`);
+
+      // 4. Live Verification Mode check
+      if (state.verifyMode) {
+        verifyIncomingPacket(charUuid, hex, bytes, diff);
+      }
+    }
+
+    function captureBaselineWindow(durationMs = 1500) {
+      return new Promise(resolve => {
+        state.capturingBaseline = true;
+        updateWizardPromptUI();
+        const counts = new Map();
+        logStream('SYS', `Sampling resting baseline frame for ${durationMs}ms...`);
+        const onSample = (ev) => {
+          const h = ev && ev.detail && ev.detail.hex;
+          if (h) counts.set(h, (counts.get(h) || 0) + 1);
+        };
+        window.addEventListener('strata:packet-seen', onSample);
+        setTimeout(() => {
+          window.removeEventListener('strata:packet-seen', onSample);
+          let bestHex = null;
+          let bestCount = 0;
+          for (const [h, c] of counts.entries()) {
+            if (c > bestCount) {
+              bestCount = c;
+              bestHex = h;
+            }
+          }
+          state.restingIdleHex = bestHex;
+          state.capturingBaseline = false;
+          renderIgnoreChips();
+          logStream('SYS', bestHex ? `Baseline resting frame set to: ${bestHex}` : 'No resting frame detected during baseline window.');
+          updateWizardPromptUI();
+          resolve();
+        }, durationMs);
+      });
+    }
+
+    function clearLearnedBaselines() {
+      state.baselineSignatures.clear();
+      state.restingIdleHex = null;
+      seedDefaultIgnoredPackets();
       setFilterMode('exact_keepalive');
       renderIgnoreChips();
       refreshExportOutput();
@@ -1210,145 +1521,20 @@
       state.lastCapturedPressHex = null;
       state.lastCapturedSlotIdx = null;
       state.lastCapturedAt = 0;
+      state.debounceUntil = Date.now() + 200;
       updateWizardPromptUI();
 
       if (state.filterMode === 'baseline_idle') {
         await captureBaselineWindow(1500);
+        state.lastCapturedPressHex = null;
+        state.debounceUntil = Date.now() + 250;
         updateWizardPromptUI();
       }
     }
 
     function stopWizardRecording() {
       state.isRecording = false;
-        // Seed realistic Zwift Ride keepalive packet (15) while keeping 19 active
-        seedDefaultIgnoredPackets();
-        renderIgnoreChips();
-
-        // Emit periodic 15 keepalive frames every 600ms to verify keepalive filtering
-        state.simInterval = setInterval(() => {
-          processIncomingPacket(ZWIFT_RIDE_TX_CHAR, [0x15]);
-        }, 600);
-
-        logStream('SYS', 'Demo Simulator enabled (emitting 15 keepalive packets; 19 allowed).');
-      } else {
-        updateWizardPromptUI();
-        renderButtonSequenceList();
-      }
-    }
-
-    function skipCurrentWizardStep() {
-      if (state.currentIndex < state.buttons.length - 1) {
-        state.currentIndex++;
-      } else {
-        stopWizardRecording();
-        showToast('Reached end of button sequence.', 'info');
-      }
-      state.lastCapturedPressHex = null;
-      state.lastCapturedSlotIdx = null;
-      updateWizardPromptUI();
-      renderButtonSequenceList();
-    }
-
-    function recordButtonCapture(charUuid, hex, bytes, diff, isMultiPartFollowUp = false) {
-      const recordedSlot = state.currentIndex;
-      const target = state.buttons[recordedSlot];
-      if (!target) return;
-
-      target.capture = {
-        characteristicUuid: charUuid,
-        hex: hex,
-        bytes: [...bytes],
-        changedByteIndices: diff.changedIndices,
-        bitmasks: diff.changedMasks,
-        uint32Hex: diff.uint32Hex,
-        summary: diff.summary,
-        recordedAt: new Date().toISOString()
-      };
-
-      state.lastCapturedPressHex = hex;
-      state.lastCapturedSlotIdx = recordedSlot;
-      state.lastCapturedAt = Date.now();
-
-      showToast(`Captured "${target.label}" → ${hex}`, 'success');
-      renderButtonSequenceList();
-      refreshExportOutput();
-
-      if (!isMultiPartFollowUp) {
-        if (recordedSlot < state.buttons.length - 1) {
-          state.currentIndex = recordedSlot + 1;
-          updateWizardPromptUI();
-        } else {
-          stopWizardRecording();
-          showToast('All buttons in sequence recorded! Copy or download your config below.', 'success');
-        }
-      }
-    }
-
-    function clearLearnedBaselines() {
-      state.baselineSignatures.clear();
-      seedDefaultIgnoredPackets();
-      renderIgnoreChips();
-      refreshExportOutput();
-      showToast('Reset ignored packets to defaults (15, 19, 19 10 5F).', 'info');
-    }
-
-    function logStream(tag, text) {
-      const box = document.getElementById('raw-packet-stream');
-      if (!box) return;
-      const now = new Date();
-      const ts = now.toTimeString().split(' ')[0] + '.' + String(now.getMilliseconds()).padStart(3, '0');
-      const colors = {
-        RX: 'text-sky-400',
-        TX: 'text-amber-400',
-        SUB: 'text-emerald-400',
-        ERR: 'text-rose-400',
-        WARN: 'text-amber-300',
-        SYS: 'text-purple-400',
-        IGNORED: 'text-slate-500'
-      };
-      const row = document.createElement('div');
-      row.className = tag === 'IGNORED' ? 'opacity-65' : '';
-      row.innerHTML = `<span class="text-slate-600">[${ts}]</span> <span class="font-bold ${colors[tag] || 'text-slate-300'}">[${tag}]</span> <span class="${tag === 'IGNORED' ? 'text-slate-500' : 'text-slate-200'}">${escapeHtml(text)}</span>`;
-      box.appendChild(row);
-      while (box.children.length > 90) box.removeChild(box.firstChild);
-      box.scrollTop = box.scrollHeight;
-    }
-
-    function clearPacketStream() {
-      state.packetCount = 0;
-      document.getElementById('stream-counter').textContent = '0 pkts';
-      document.getElementById('raw-packet-stream').innerHTML = '<div class="text-slate-500">[CLEARED] Waiting for incoming packets...</div>';
-    }
-
-    // ============================================================================
-    // 4. GUIDED SEQUENTIAL BUTTON CALIBRATION WIZARD
-    // ============================================================================
-    async function toggleWizardRecording() {
-      if (state.isRecording) {
-        stopWizardRecording();
-        return;
-      }
-
-      if (!state.connected && !state.simMode) {
-        showToast('Connect your Zwift Ride / BLE Controller first (or enable Demo Simulator).', 'warn');
-        return;
-      }
-
-      // If all buttons are already mapped, restart from index 0
-      if (state.currentIndex >= state.buttons.length) {
-        state.currentIndex = 0;
-      }
-
-      // Turn off verify mode while recording
-      if (state.verifyMode) toggleVerifyMode();
-
-      state.isRecording = true;
-      updateWizardPromptUI();
-
-      // Sample 450ms baseline first so keepalive frames don't trigger step 1
-      await captureBaselineWindow(450);
-      state.lastCapturedPressHex = null;
-      state.debounceUntil = Date.now() + 250;
+      state.capturingBaseline = false;
       updateWizardPromptUI();
     }
 
