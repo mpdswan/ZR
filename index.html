@@ -200,6 +200,41 @@
   <!-- Main Workspace -->
   <main class="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
 
+    <!-- Guided Controller Mapping -->
+    <section id="mapper-section" class="bg-gradient-to-r from-slatex-900 via-slatex-850 to-slatex-900 border border-zwift-orange/40 rounded-2xl p-4 sm:p-5 shadow-xl">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 pb-3 mb-4 border-b border-slate-800">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-zwift-orange text-white uppercase">Mapping</span>
+            <h2 class="text-sm sm:text-base font-bold text-white">Guided Controller Mapping</h2>
+          </div>
+          <p class="text-xs text-slate-400 mt-0.5">
+            Uses only <span class="font-mono text-slate-300">0x23</span> keypad packets. Keepalives are ignored. Press the control when asked, release it, then press OK.
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="map-start" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-zwift-orange hover:bg-zwift-orange/80 text-white border border-zwift-orange/60 cursor-pointer transition">Start mapping</button>
+          <button type="button" id="map-ok" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 cursor-pointer transition disabled:opacity-40 disabled:cursor-not-allowed">OK, next</button>
+          <button type="button" id="map-redo" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer transition disabled:opacity-40 disabled:cursor-not-allowed">Redo</button>
+          <button type="button" id="map-skip" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer transition disabled:opacity-40 disabled:cursor-not-allowed">Skip</button>
+          <button type="button" id="map-stop" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 cursor-pointer transition disabled:opacity-40 disabled:cursor-not-allowed">Stop</button>
+          <button type="button" id="map-export" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-zwift-orange/15 hover:bg-zwift-orange/25 text-zwift-orange border border-zwift-orange/30 cursor-pointer transition">Export log (.txt)</button>
+          <button type="button" id="map-import" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer transition">Import log</button>
+          <button type="button" id="map-clear" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-400 border border-slate-700 cursor-pointer transition">Clear mapping</button>
+          <input type="file" id="map-file" accept=".txt,.json,text/plain,application/json" class="hidden" />
+        </div>
+      </div>
+      <div class="grid gap-4 md:grid-cols-2">
+        <div>
+          <p id="map-progress" class="text-[11px] font-mono text-slate-400 uppercase tracking-wide">Not started</p>
+          <p id="map-prompt" class="text-lg font-bold text-white mt-1">Connect the Zwift Ride, then press Start mapping.</p>
+          <p id="map-status" class="text-xs text-slate-400 mt-1"></p>
+          <p id="map-live" class="text-[11px] font-mono text-slate-500 mt-2 break-all"></p>
+        </div>
+        <div id="map-results" class="text-xs font-mono text-slate-300 max-h-56 overflow-y-auto space-y-1"></div>
+      </div>
+    </section>
+
     <!-- Simulator Sandbox Drawer (Visible when Simulate Controller is active) -->
     <section id="simulator-panel" class="hidden bg-gradient-to-r from-slatex-900 via-slatex-850 to-slatex-900 border border-zwift-orange/40 rounded-2xl p-4 sm:p-5 shadow-xl">
       <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 pb-3 mb-4 border-b border-slate-800">
@@ -330,19 +365,19 @@
                 </button>
               </div>
 
-              <!-- Left Secondary / Utility Buttons -->
+              <!-- Left Secondary / Utility Buttons: gear shifters and power-up -->
               <div class="grid grid-cols-3 gap-2 mt-4">
-                <button type="button" data-control-id="left_z" class="ctrl-btn px-2 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-center transition cursor-pointer select-none">
-                  <div class="text-xs font-bold text-white">Z</div>
-                  <div class="text-[10px] font-mono text-slate-400">Chat/Power</div>
+                <button type="button" data-control-id="left_ls1" class="ctrl-btn px-2 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-center transition cursor-pointer select-none">
+                  <div class="text-xs font-bold text-white">LS1</div>
+                  <div class="text-[10px] font-mono text-slate-400">Gear shifter</div>
                 </button>
-                <button type="button" data-control-id="left_cam" class="ctrl-btn px-2 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-center transition cursor-pointer select-none">
-                  <div class="text-xs font-bold text-white">CAM</div>
-                  <div class="text-[10px] font-mono text-slate-400">View</div>
+                <button type="button" data-control-id="left_ls2" class="ctrl-btn px-2 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-center transition cursor-pointer select-none">
+                  <div class="text-xs font-bold text-white">LS2</div>
+                  <div class="text-[10px] font-mono text-slate-400">Gear shifter</div>
                 </button>
-                <button type="button" data-control-id="left_plus" class="ctrl-btn px-2 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-center transition cursor-pointer select-none">
-                  <div class="text-xs font-bold text-white">AUX-L</div>
-                  <div class="text-[10px] font-mono text-slate-400">Bit 6</div>
+                <button type="button" data-control-id="left_lb" class="ctrl-btn px-2 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-center transition cursor-pointer select-none">
+                  <div class="text-xs font-bold text-white">LB</div>
+                  <div class="text-[10px] font-mono text-slate-400">Power up</div>
                 </button>
               </div>
 
@@ -351,7 +386,7 @@
                 <div class="flex items-center justify-between text-xs mb-1.5">
                   <span class="font-semibold text-slate-200 flex items-center gap-1.5">
                     <span class="w-2 h-2 rounded-full bg-zwift-orange"></span>
-                    Left Analog Paddle
+                    Left Analog Paddle (ZL)
                   </span>
                   <span id="meter-analog_left-val" class="font-mono font-semibold text-zwift-orange">0% (0)</span>
                 </div>
@@ -372,50 +407,47 @@
                 <span class="text-[11px] font-mono text-slate-500">SIDE 0x01</span>
               </div>
 
-              <!-- Right Face / Shift Buttons -->
+              <!-- Right Face Buttons: action A, B, Y, Z -->
               <div class="grid grid-cols-2 gap-2.5 my-2">
-                <button type="button" data-control-id="right_up" class="ctrl-btn p-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-left transition cursor-pointer select-none">
-                  <div class="flex items-center justify-between">
-                    <span class="text-sm font-extrabold text-zwift-orange">SHIFT +</span>
-                    <span class="text-[10px] font-mono text-slate-400">Y / UP</span>
-                  </div>
-                  <div class="text-[11px] text-slate-400 mt-0.5">Gear Up / Action A</div>
-                </button>
-
-                <button type="button" data-control-id="right_down" class="ctrl-btn p-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-left transition cursor-pointer select-none">
-                  <div class="flex items-center justify-between">
-                    <span class="text-sm font-extrabold text-zwift-orange">SHIFT −</span>
-                    <span class="text-[10px] font-mono text-slate-400">B / DN</span>
-                  </div>
-                  <div class="text-[11px] text-slate-400 mt-0.5">Gear Down / Action B</div>
-                </button>
-
                 <button type="button" data-control-id="right_a" class="ctrl-btn p-3 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-left transition cursor-pointer select-none">
                   <div class="flex items-center justify-between">
-                    <span class="text-xs font-bold text-white">RIDE ON</span>
-                    <span class="text-[10px] font-mono text-slate-400">A / RT</span>
+                    <span class="text-sm font-extrabold text-white">A</span>
+                    <span class="text-[10px] font-mono text-slate-400">Action</span>
                   </div>
-                  <div class="text-[11px] text-slate-400 mt-0.5">Kudos / Confirm</div>
                 </button>
-
                 <button type="button" data-control-id="right_b" class="ctrl-btn p-3 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-left transition cursor-pointer select-none">
                   <div class="flex items-center justify-between">
-                    <span class="text-xs font-bold text-white">U-TURN</span>
-                    <span class="text-[10px] font-mono text-slate-400">X / LT</span>
+                    <span class="text-sm font-extrabold text-white">B</span>
+                    <span class="text-[10px] font-mono text-slate-400">Action</span>
                   </div>
-                  <div class="text-[11px] text-slate-400 mt-0.5">Turn / Back</div>
+                </button>
+                <button type="button" data-control-id="right_y" class="ctrl-btn p-3 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-left transition cursor-pointer select-none">
+                  <div class="flex items-center justify-between">
+                    <span class="text-sm font-extrabold text-white">Y</span>
+                    <span class="text-[10px] font-mono text-slate-400">Action</span>
+                  </div>
+                </button>
+                <button type="button" data-control-id="right_z" class="ctrl-btn p-3 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-left transition cursor-pointer select-none">
+                  <div class="flex items-center justify-between">
+                    <span class="text-sm font-extrabold text-white">Z</span>
+                    <span class="text-[10px] font-mono text-slate-400">Action</span>
+                  </div>
                 </button>
               </div>
 
-              <!-- Right Secondary Buttons -->
-              <div class="grid grid-cols-2 gap-2.5 mt-3">
-                <button type="button" data-control-id="right_menu" class="ctrl-btn px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-center transition cursor-pointer select-none">
-                  <div class="text-xs font-bold text-white">MENU</div>
-                  <div class="text-[10px] font-mono text-slate-400">Options / Pause</div>
+              <!-- Right Secondary Buttons: gear shifters and power-up -->
+              <div class="grid grid-cols-3 gap-2.5 mt-3">
+                <button type="button" data-control-id="right_rs1" class="ctrl-btn px-2 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-center transition cursor-pointer select-none">
+                  <div class="text-xs font-bold text-zwift-orange">RS1</div>
+                  <div class="text-[10px] font-mono text-slate-400">Shift +</div>
                 </button>
-                <button type="button" data-control-id="right_plus" class="ctrl-btn px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-center transition cursor-pointer select-none">
-                  <div class="text-xs font-bold text-white">AUX-R</div>
-                  <div class="text-[10px] font-mono text-slate-400">Bit 13</div>
+                <button type="button" data-control-id="right_rs2" class="ctrl-btn px-2 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-center transition cursor-pointer select-none">
+                  <div class="text-xs font-bold text-zwift-orange">RS2</div>
+                  <div class="text-[10px] font-mono text-slate-400">Shift −</div>
+                </button>
+                <button type="button" data-control-id="right_rb" class="ctrl-btn px-2 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-center transition cursor-pointer select-none">
+                  <div class="text-xs font-bold text-white">RB</div>
+                  <div class="text-[10px] font-mono text-slate-400">Power up</div>
                 </button>
               </div>
 
@@ -424,7 +456,7 @@
                 <div class="flex items-center justify-between text-xs mb-1.5">
                   <span class="font-semibold text-slate-200 flex items-center gap-1.5">
                     <span class="w-2 h-2 rounded-full bg-zwift-orange"></span>
-                    Right Analog Paddle
+                    Right Analog Paddle (ZR)
                   </span>
                   <span id="meter-analog_right-val" class="font-mono font-semibold text-zwift-orange">0% (0)</span>
                 </div>
@@ -494,10 +526,10 @@
             <div class="md:col-span-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slatex-850 border border-slate-800">
               <div class="flex items-center gap-2.5">
                 <span class="px-2 py-1 rounded-md bg-sky-500/15 text-sky-400 border border-sky-500/30 font-mono text-xs font-bold" id="editor-ctrl-id">
-                  right_up
+                  right_rs1
                 </span>
                 <div>
-                  <div class="text-sm font-bold text-white" id="editor-ctrl-title">Right Pod — Shift + (Y / Up)</div>
+                  <div class="text-sm font-bold text-white" id="editor-ctrl-title">Right Pod — RS1 (Gear Shifter, Shift +)</div>
                   <div class="text-[11px] font-mono text-slate-400" id="editor-ctrl-meta">Type: Digital Button • Bit Index: 7 (Active Low)</div>
                 </div>
               </div>
@@ -816,17 +848,18 @@
       { id: 'left_down', title: 'Left Pod — Down (D-Pad)', pod: 'Left Pod', kind: 'button', bitIndex: 1, simKey: 'ArrowDown' },
       { id: 'left_left', title: 'Left Pod — Left (D-Pad)', pod: 'Left Pod', kind: 'button', bitIndex: 2, simKey: 'ArrowLeft' },
       { id: 'left_right', title: 'Left Pod — Right (D-Pad)', pod: 'Left Pod', kind: 'button', bitIndex: 3, simKey: 'ArrowRight' },
-      { id: 'left_z', title: 'Left Pod — Z (Chat / Power)', pod: 'Left Pod', kind: 'button', bitIndex: 4, simKey: 'KeyZ' },
-      { id: 'left_cam', title: 'Left Pod — Camera View', pod: 'Left Pod', kind: 'button', bitIndex: 5, simKey: 'KeyC' },
-      { id: 'left_plus', title: 'Left Pod — Aux Left', pod: 'Left Pod', kind: 'button', bitIndex: 6, simKey: 'KeyQ' },
+      { id: 'left_ls1', title: 'Left Pod — LS1 (Gear Shifter)', pod: 'Left Pod', kind: 'button', bitIndex: 4, simKey: 'KeyZ' },
+      { id: 'left_ls2', title: 'Left Pod — LS2 (Gear Shifter)', pod: 'Left Pod', kind: 'button', bitIndex: 5, simKey: 'KeyC' },
+      { id: 'left_lb', title: 'Left Pod — LB (Power Up / Ride On)', pod: 'Left Pod', kind: 'button', bitIndex: 6, simKey: 'KeyQ' },
 
       // Right Pod buttons
-      { id: 'right_up', title: 'Right Pod — Shift + (Y / Up)', pod: 'Right Pod', kind: 'button', bitIndex: 7, simKey: 'Equal' },
-      { id: 'right_down', title: 'Right Pod — Shift − (B / Down)', pod: 'Right Pod', kind: 'button', bitIndex: 8, simKey: 'Minus' },
-      { id: 'right_a', title: 'Right Pod — Ride On (A)', pod: 'Right Pod', kind: 'button', bitIndex: 9, simKey: 'KeyE' },
-      { id: 'right_b', title: 'Right Pod — U-Turn (X)', pod: 'Right Pod', kind: 'button', bitIndex: 10, simKey: 'KeyU' },
-      { id: 'right_menu', title: 'Right Pod — Menu', pod: 'Right Pod', kind: 'button', bitIndex: 11, simKey: 'Escape' },
-      { id: 'right_plus', title: 'Right Pod — Aux Right', pod: 'Right Pod', kind: 'button', bitIndex: 12, simKey: 'KeyR' },
+      { id: 'right_rs1', title: 'Right Pod — RS1 (Gear Shifter, Shift +)', pod: 'Right Pod', kind: 'button', bitIndex: 7, simKey: 'Equal' },
+      { id: 'right_rs2', title: 'Right Pod — RS2 (Gear Shifter, Shift −)', pod: 'Right Pod', kind: 'button', bitIndex: 8, simKey: 'Minus' },
+      { id: 'right_a', title: 'Right Pod — A', pod: 'Right Pod', kind: 'button', bitIndex: 9, simKey: 'KeyE' },
+      { id: 'right_b', title: 'Right Pod — B', pod: 'Right Pod', kind: 'button', bitIndex: 10, simKey: 'KeyU' },
+      { id: 'right_y', title: 'Right Pod — Y', pod: 'Right Pod', kind: 'button', bitIndex: 11, simKey: 'KeyY' },
+      { id: 'right_z', title: 'Right Pod — Z', pod: 'Right Pod', kind: 'button', bitIndex: 12, simKey: 'KeyX' },
+      { id: 'right_rb', title: 'Right Pod — RB (Power Up / Ride On)', pod: 'Right Pod', kind: 'button', bitIndex: 13, simKey: 'KeyR' },
 
       // Analog Steering / Braking Levers
       { id: 'analog_left', title: 'Left Analog Paddle (Steer / Brake)', pod: 'Left Pod', kind: 'analog', axisIndex: 0 },
@@ -841,16 +874,16 @@
           left_down: { enabled: true, action: 'lap_marker', mode: 'broadcast', keyCode: 'KeyL', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: 'lap:mark' },
           left_left: { enabled: true, action: 'steer_left', mode: 'keyboard', keyCode: 'ArrowLeft', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: '' },
           left_right: { enabled: true, action: 'steer_right', mode: 'keyboard', keyCode: 'ArrowRight', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: '' },
-          left_z: { enabled: true, action: 'powerup_use', mode: 'keyboard', keyCode: 'Space', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: '' },
-          left_cam: { enabled: true, action: 'camera_cycle', mode: 'keyboard', keyCode: 'KeyC', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: '' },
-          left_plus: { enabled: true, action: 'aux_left', mode: 'websocket', keyCode: 'KeyQ', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: 'aux:left' },
+          left_ls1: { enabled: true, action: 'powerup_use', mode: 'keyboard', keyCode: 'Space', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: '' },
+          left_ls2: { enabled: true, action: 'camera_cycle', mode: 'keyboard', keyCode: 'KeyC', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: '' },
+          left_lb: { enabled: true, action: 'aux_left', mode: 'websocket', keyCode: 'KeyQ', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: 'aux:left' },
 
-          right_up: { enabled: true, action: 'shift_up', mode: 'keyboard', keyCode: 'ArrowUp', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: 'gear:+1' },
-          right_down: { enabled: true, action: 'shift_down', mode: 'keyboard', keyCode: 'ArrowDown', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: 'gear:-1' },
+          right_rs1: { enabled: true, action: 'shift_up', mode: 'keyboard', keyCode: 'ArrowUp', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: 'gear:+1' },
+          right_rs2: { enabled: true, action: 'shift_down', mode: 'keyboard', keyCode: 'ArrowDown', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: 'gear:-1' },
           right_a: { enabled: true, action: 'ride_on_kudos', mode: 'broadcast', keyCode: 'Enter', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: 'kudos:send' },
           right_b: { enabled: true, action: 'u_turn', mode: 'keyboard', keyCode: 'KeyU', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: '' },
-          right_menu: { enabled: true, action: 'toggle_menu', mode: 'keyboard', keyCode: 'Escape', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: '' },
-          right_plus: { enabled: true, action: 'aux_right', mode: 'websocket', keyCode: 'KeyR', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: 'aux:right' },
+          right_y: { enabled: true, action: 'toggle_menu', mode: 'keyboard', keyCode: 'Escape', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: '' },
+          right_rb: { enabled: true, action: 'aux_right', mode: 'websocket', keyCode: 'KeyR', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: 'aux:right' },
 
           analog_left: { enabled: true, action: 'steer_left_paddle', mode: 'broadcast', keyCode: 'ArrowLeft', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: 'axis:left' },
           analog_right: { enabled: true, action: 'brake_paddle', mode: 'broadcast', keyCode: 'Space', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: 'axis:right' }
@@ -863,16 +896,16 @@
           left_down: { enabled: true, action: 'brake_hold', mode: 'keyboard', keyCode: 'KeyS', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
           left_left: { enabled: true, action: 'steer_left', mode: 'keyboard', keyCode: 'KeyA', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
           left_right: { enabled: true, action: 'steer_right', mode: 'keyboard', keyCode: 'KeyD', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
-          left_z: { enabled: true, action: 'horn', mode: 'websocket', keyCode: 'KeyH', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: 'horn:honk' },
-          left_cam: { enabled: true, action: 'camera_toggle', mode: 'keyboard', keyCode: 'KeyC', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
-          left_plus: { enabled: true, action: 'handbrake', mode: 'keyboard', keyCode: 'Space', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
+          left_ls1: { enabled: true, action: 'horn', mode: 'websocket', keyCode: 'KeyH', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: 'horn:honk' },
+          left_ls2: { enabled: true, action: 'camera_toggle', mode: 'keyboard', keyCode: 'KeyC', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
+          left_lb: { enabled: true, action: 'handbrake', mode: 'keyboard', keyCode: 'Space', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
 
-          right_up: { enabled: true, action: 'shift_up', mode: 'keyboard', keyCode: 'ArrowUp', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
-          right_down: { enabled: true, action: 'shift_down', mode: 'keyboard', keyCode: 'ArrowDown', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
+          right_rs1: { enabled: true, action: 'shift_up', mode: 'keyboard', keyCode: 'ArrowUp', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
+          right_rs2: { enabled: true, action: 'shift_down', mode: 'keyboard', keyCode: 'ArrowDown', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
           right_a: { enabled: true, action: 'confirm', mode: 'keyboard', keyCode: 'Enter', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
           right_b: { enabled: true, action: 'reset_car', mode: 'keyboard', keyCode: 'KeyR', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
-          right_menu: { enabled: true, action: 'pause', mode: 'keyboard', keyCode: 'Escape', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
-          right_plus: { enabled: true, action: 'drift', mode: 'websocket', keyCode: 'ShiftLeft', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: 'drift:engage' },
+          right_y: { enabled: true, action: 'pause', mode: 'keyboard', keyCode: 'Escape', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
+          right_rb: { enabled: true, action: 'drift', mode: 'websocket', keyCode: 'ShiftLeft', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: 'drift:engage' },
 
           analog_left: { enabled: true, action: 'steer_axis', mode: 'websocket', keyCode: 'ArrowLeft', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: 'steer_analog' },
           analog_right: { enabled: true, action: 'throttle_brake_axis', mode: 'websocket', keyCode: 'ArrowUp', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: 'pedal_analog' }
@@ -885,16 +918,16 @@
           left_down: { enabled: true, action: 'obs_scene_2', mode: 'websocket', keyCode: 'F2', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'obs:scene:stats' },
           left_left: { enabled: true, action: 'prev_overlay', mode: 'broadcast', keyCode: 'ArrowLeft', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'overlay:prev' },
           left_right: { enabled: true, action: 'next_overlay', mode: 'broadcast', keyCode: 'ArrowRight', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'overlay:next' },
-          left_z: { enabled: true, action: 'mute_mic', mode: 'websocket', keyCode: 'KeyM', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'mic:toggle' },
-          left_cam: { enabled: true, action: 'pip_toggle', mode: 'broadcast', keyCode: 'KeyP', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'pip:toggle' },
-          left_plus: { enabled: true, action: 'clip_moment', mode: 'webhook', keyCode: 'F9', deadzone: 10, threshold: 40, webhookUrl: 'http://localhost:8765/clip', customPayload: 'clip:save' },
+          left_ls1: { enabled: true, action: 'mute_mic', mode: 'websocket', keyCode: 'KeyM', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'mic:toggle' },
+          left_ls2: { enabled: true, action: 'pip_toggle', mode: 'broadcast', keyCode: 'KeyP', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'pip:toggle' },
+          left_lb: { enabled: true, action: 'clip_moment', mode: 'webhook', keyCode: 'F9', deadzone: 10, threshold: 40, webhookUrl: 'http://localhost:8765/clip', customPayload: 'clip:save' },
 
-          right_up: { enabled: true, action: 'shift_up', mode: 'broadcast', keyCode: 'ArrowUp', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'gear:up' },
-          right_down: { enabled: true, action: 'shift_down', mode: 'broadcast', keyCode: 'ArrowDown', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'gear:down' },
+          right_rs1: { enabled: true, action: 'shift_up', mode: 'broadcast', keyCode: 'ArrowUp', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'gear:up' },
+          right_rs2: { enabled: true, action: 'shift_down', mode: 'broadcast', keyCode: 'ArrowDown', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'gear:down' },
           right_a: { enabled: true, action: 'mark_split', mode: 'broadcast', keyCode: 'KeyS', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'split:mark' },
           right_b: { enabled: true, action: 'toggle_chat', mode: 'broadcast', keyCode: 'KeyT', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'chat:toggle' },
-          right_menu: { enabled: true, action: 'record_toggle', mode: 'websocket', keyCode: 'F10', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'rec:toggle' },
-          right_plus: { enabled: true, action: 'highlight', mode: 'broadcast', keyCode: 'KeyB', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'highlight:add' },
+          right_y: { enabled: true, action: 'record_toggle', mode: 'websocket', keyCode: 'F10', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'rec:toggle' },
+          right_rb: { enabled: true, action: 'highlight', mode: 'broadcast', keyCode: 'KeyB', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'highlight:add' },
 
           analog_left: { enabled: true, action: 'volume_trim', mode: 'websocket', keyCode: 'ArrowLeft', deadzone: 12, threshold: 35, webhookUrl: '', customPayload: 'volume:left' },
           analog_right: { enabled: true, action: 'zoom_trim', mode: 'broadcast', keyCode: 'ArrowRight', deadzone: 12, threshold: 35, webhookUrl: '', customPayload: 'zoom:right' }
@@ -908,7 +941,7 @@
     // 2. APPLICATION STATE
     // =========================================================================
     const state = {
-      selectedControlId: 'right_up',
+      selectedControlId: 'right_rs1',
       mappings: JSON.parse(JSON.stringify(PRESET_PROFILES.default_cycling.mappings)),
       activeButtons: new Set(),
       analogValues: {
@@ -1163,20 +1196,38 @@
 
         document.getElementById('decoded-mask-hex').textContent = `0x${activeLowMask.toString(16).toUpperCase().padStart(8, '0')}`;
 
-        // Active-low logic: bit === 0 means button is PRESSED
-        const nextPressed = new Set();
-        CONTROLS.filter((c) => c.kind === 'button').forEach((btn) => {
-          const bitIsZero = ((activeLowMask >>> btn.bitIndex) & 1) === 0;
-          if (bitIsZero) {
-            nextPressed.add(btn.id);
-          }
-        });
+        // A learned map (from a mapping log) takes priority over the guessed bit layout
+        let nextPressed;
+        if (MAP.learned && Object.keys(MAP.learned).length) {
+          nextPressed = matchLearnedPressed(bytes);
+        } else {
+          // Active-low logic: bit === 0 means button is PRESSED
+          nextPressed = new Set();
+          CONTROLS.filter((c) => c.kind === 'button').forEach((btn) => {
+            const bitIsZero = ((activeLowMask >>> btn.bitIndex) & 1) === 0;
+            if (bitIsZero) {
+              nextPressed.add(btn.id);
+            }
+          });
+        }
+
+        // While mapping, 0x23 packets feed the recorder and nothing is dispatched
+        if (MAP.active) {
+          mapOnKeypad(bytes);
+          recordPacketMetric(startPerf);
+          return;
+        }
 
         applyTelemetryState(nextPressed, {
           analog_left: clampPercent(leftAnalogRaw),
           analog_right: clampPercent(rightAnalogRaw)
         }, `0x23 [${hexStr}]`, startPerf, 'BLE');
       } else {
+        // Keepalives are ignored while mapping
+        if (MAP.active) {
+          mapOnKeepalive();
+          return;
+        }
         recordPacketMetric(startPerf);
         appendLog('TELEMETRY', `0x${msgId.toString(16).toUpperCase()}`, 'bg-slate-800 text-slate-300', `Keepalive / status packet (${bytes.length}B)`, hexStr);
       }
@@ -1923,11 +1974,11 @@ if __name__ == "__main__":
       document.getElementById('sim-preset-shift').addEventListener('click', () => {
         if (!state.simEnabled) toggleSimulator();
         const downSet = new Set(state.activeButtons);
-        downSet.add('right_up');
+        downSet.add('right_rs1');
         emitSimulatedFrame(downSet, state.analogValues);
         setTimeout(() => {
           const upSet = new Set(state.activeButtons);
-          upSet.delete('right_up');
+          upSet.delete('right_rs1');
           emitSimulatedFrame(upSet, state.analogValues);
         }, 180);
       });
@@ -2111,6 +2162,432 @@ if __name__ == "__main__":
       renderControllerVisuals();
       bindEvents();
     });
+  </script>
+  <script>
+    // =========================================================================
+    // 9. GUIDED CONTROLLER MAPPING
+    // Records 0x23 keypad packets only. Keepalive packets are ignored.
+    // Output: a text log for people, plus a JSON map the decoder uses to read buttons.
+    // =========================================================================
+    const MAP_FORMAT = 'zwift-ride-map/1';
+    const MAP_STORAGE_KEY = 'zwift_ride_learned_map_v1';
+    const MAP_ARM_SAMPLES = 8;     // idle packets needed before a press can be detected
+    const MAP_MAX_SAMPLES = 20;
+
+    const MAP = {
+      active: false,
+      steps: [],
+      index: 0,
+      phase: 'idle',        // idle | pressing | released
+      idleSamples: [],      // 0x23 packets seen with nothing held
+      ref: null,            // { offsets, values }: bytes that stay constant at idle
+      pressSamples: [],     // 0x23 packets while held
+      releaseSamples: [],   // 0x23 packets after release
+      results: {},          // stepId -> recorded detail, or { skipped: true }
+      learned: null,        // stepId -> { title, signature: [[offset, pressedValue]] }
+      keepaliveIgnored: 0,
+      keypadPackets: 0,
+      lastHex: ''
+    };
+
+    function mapHex(arr) {
+      return Array.from(arr).map((b) => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
+    }
+
+    function hex2(v) {
+      return '0x' + Number(v).toString(16).padStart(2, '0').toUpperCase();
+    }
+
+    function mapPush(list, item) {
+      list.push(item);
+      if (list.length > MAP_MAX_SAMPLES) list.shift();
+    }
+
+    function mapComputeRef() {
+      const S = MAP.idleSamples;
+      if (S.length < MAP_ARM_SAMPLES) return null;
+      const minLen = Math.min(...S.map((s) => s.length));
+      const offsets = [];
+      const values = [];
+      for (let i = 0; i < minLen; i++) {
+        const v = S[0][i];
+        if (S.every((s) => s[i] === v)) {
+          offsets.push(i);
+          values.push(v);
+        }
+      }
+      return { offsets, values };
+    }
+
+    function mapDiffersFromRef(arr) {
+      const ref = MAP.ref;
+      if (!ref || !ref.offsets.length) return false;
+      return ref.offsets.some((off, i) => arr[off] !== ref.values[i]);
+    }
+
+    function mapResetStepCapture() {
+      MAP.phase = 'idle';
+      MAP.idleSamples = [];
+      MAP.ref = null;
+      MAP.pressSamples = [];
+      MAP.releaseSamples = [];
+    }
+
+    function mapCurrentStep() {
+      return MAP.steps[MAP.index] || null;
+    }
+
+    function mapUnique(samples) {
+      const seen = [];
+      samples.forEach((s) => {
+        const h = mapHex(s);
+        if (!seen.includes(h)) seen.push(h);
+      });
+      return seen.slice(0, 8);
+    }
+
+    /** Called for every 0x23 packet while mapping is active. */
+    function mapOnKeypad(bytes) {
+      if (!mapCurrentStep()) return;
+      const arr = Array.from(bytes);
+      MAP.keypadPackets++;
+      MAP.lastHex = mapHex(arr);
+
+      if (MAP.phase === 'idle') {
+        if (MAP.idleSamples.length >= MAP_ARM_SAMPLES && mapDiffersFromRef(arr)) {
+          MAP.phase = 'pressing';
+          mapPush(MAP.pressSamples, arr);
+        } else {
+          mapPush(MAP.idleSamples, arr);
+          MAP.ref = mapComputeRef();
+        }
+      } else if (MAP.phase === 'pressing') {
+        if (mapDiffersFromRef(arr)) {
+          mapPush(MAP.pressSamples, arr);
+        } else {
+          MAP.phase = 'released';
+          mapPush(MAP.releaseSamples, arr);
+        }
+      } else if (MAP.phase === 'released') {
+        if (mapDiffersFromRef(arr)) {
+          MAP.phase = 'pressing';
+          mapPush(MAP.pressSamples, arr);
+        } else {
+          mapPush(MAP.releaseSamples, arr);
+        }
+      }
+      mapRender();
+    }
+
+    /** Keepalive packets are counted but never recorded while mapping. */
+    function mapOnKeepalive() {
+      MAP.keepaliveIgnored++;
+      if (MAP.keepaliveIgnored % 5 === 0) mapRender();
+    }
+
+    /** Bytes that change between idle and held. Only stable idle bytes are compared. */
+    function mapBuildSignature() {
+      const ref = MAP.ref;
+      if (!ref || !MAP.pressSamples.length) return [];
+      const sig = [];
+      ref.offsets.forEach((off, i) => {
+        const vals = MAP.pressSamples.filter((s) => off < s.length).map((s) => s[off]);
+        if (!vals.length) return;
+        if (vals.every((v) => v === vals[0]) && vals[0] !== ref.values[i]) {
+          sig.push({ offset: off, pressed: vals[0], idle: ref.values[i] });
+        }
+      });
+      return sig;
+    }
+
+    function mapPersist() {
+      try {
+        if (MAP.learned) localStorage.setItem(MAP_STORAGE_KEY, JSON.stringify(MAP.learned));
+        else localStorage.removeItem(MAP_STORAGE_KEY);
+      } catch (err) {
+        // Storage can be blocked. The mapping still works for this session.
+      }
+    }
+
+    function mapLoadPersisted() {
+      try {
+        const raw = localStorage.getItem(MAP_STORAGE_KEY);
+        if (raw) MAP.learned = JSON.parse(raw);
+      } catch (err) {
+        MAP.learned = null;
+      }
+    }
+
+    function mapConfirm() {
+      const step = mapCurrentStep();
+      if (!step) return;
+      if (!MAP.pressSamples.length) {
+        showToast('No press captured yet. Press and hold the control, then release it.', 'warn');
+        return;
+      }
+      const sig = mapBuildSignature();
+      if (!sig.length) {
+        showToast('No stable bytes changed on that press. Press Redo and try again.', 'warn');
+        return;
+      }
+
+      MAP.results[step.id] = {
+        title: step.title,
+        signature: sig,
+        idleRef: MAP.ref.offsets.map((o, i) => ({ offset: o, value: MAP.ref.values[i] })),
+        pressHex: mapUnique(MAP.pressSamples),
+        releaseHex: mapUnique(MAP.releaseSamples),
+        counts: { idle: MAP.idleSamples.length, press: MAP.pressSamples.length, release: MAP.releaseSamples.length }
+      };
+
+      MAP.learned = MAP.learned || {};
+      MAP.learned[step.id] = { title: step.title, signature: sig.map((s) => [s.offset, s.pressed]) };
+      mapPersist();
+
+      // Warn if another control already uses the same bytes
+      const clash = Object.entries(MAP.learned).find(([id, e]) => id !== step.id &&
+        JSON.stringify(e.signature) === JSON.stringify(MAP.learned[step.id].signature));
+      if (clash) {
+        showToast(`Saved, but ${step.title} has the same bytes as ${clash[1].title}. Redo one of them.`, 'warn');
+      } else {
+        showToast(`Saved: ${step.title}`, 'success');
+      }
+      appendLog('MAP', 'SAVED', 'bg-emerald-500/20 text-emerald-300', `${step.title} mapped`,
+        sig.map((s) => `byte[${s.offset}]=${hex2(s.pressed)}`).join(', '));
+      mapAdvance();
+    }
+
+    function mapSkip() {
+      const step = mapCurrentStep();
+      if (!step) return;
+      MAP.results[step.id] = { title: step.title, skipped: true };
+      mapAdvance();
+    }
+
+    function mapAdvance() {
+      MAP.index++;
+      mapResetStepCapture();
+      if (MAP.index >= MAP.steps.length) {
+        MAP.active = false;
+        appendLog('MAP', 'DONE', 'bg-emerald-500/20 text-emerald-300', 'Mapping run finished. Export the log to keep it.');
+        showToast('Mapping complete. Export the log to keep it.', 'success');
+      }
+      mapRender();
+    }
+
+    function mapStart() {
+      if (!state.ble.connected) {
+        showToast('Connect the Zwift Ride first.', 'warn');
+        return;
+      }
+      MAP.steps = CONTROLS.filter((c) => c.kind === 'button');
+      MAP.index = 0;
+      MAP.results = {};
+      MAP.keepaliveIgnored = 0;
+      MAP.keypadPackets = 0;
+      MAP.lastHex = '';
+      mapResetStepCapture();
+      MAP.active = true;
+      appendLog('MAP', 'START', 'bg-sky-500/20 text-sky-300', `Mapping started: ${MAP.steps.length} controls`);
+      mapRender();
+    }
+
+    function mapStop() {
+      MAP.active = false;
+      mapResetStepCapture();
+      appendLog('MAP', 'STOP', 'bg-slate-800 text-slate-300', 'Mapping stopped');
+      mapRender();
+    }
+
+    function mapRedo() {
+      mapResetStepCapture();
+      mapRender();
+    }
+
+    /** Matches learned signatures against a 0x23 packet. Longest signature wins. */
+    function matchLearnedPressed(bytes) {
+      const hits = [];
+      if (MAP.learned) {
+        Object.entries(MAP.learned).forEach(([id, e]) => {
+          const sig = e.signature || [];
+          if (sig.length && sig.every(([off, val]) => off < bytes.length && bytes[off] === val)) {
+            hits.push({ id, len: sig.length });
+          }
+        });
+      }
+      const maxLen = Math.max(0, ...hits.map((h) => h.len));
+      return new Set(hits.filter((h) => h.len === maxLen).map((h) => h.id));
+    }
+
+    function mapExportText() {
+      const L = [];
+      const dev = (state.ble.device && state.ble.device.name) || 'unknown';
+      L.push('ZWIFT RIDE CONTROLLER MAPPING LOG');
+      L.push(`Format: ${MAP_FORMAT}`);
+      L.push(`Recorded: ${new Date().toISOString()}`);
+      L.push(`Device: ${dev}`);
+      L.push('Packets: 0x23 keypad status only. Keepalive packets were excluded.');
+      L.push('');
+      MAP.steps.forEach((step) => {
+        const r = MAP.results[step.id];
+        L.push(`--- ${step.title} [${step.id}] ---`);
+        if (!r) { L.push('Not recorded in this run'); L.push(''); return; }
+        if (r.skipped) { L.push('Skipped'); L.push(''); return; }
+        L.push(`Samples: idle ${r.counts.idle}, press ${r.counts.press}, release ${r.counts.release}`);
+        L.push('Idle reference (stable bytes): ' + r.idleRef.map((x) => `[${x.offset}]=${hex2(x.value)}`).join(' '));
+        L.push('Press packets:');
+        r.pressHex.forEach((h) => L.push('  ' + h));
+        L.push('Release packets:');
+        r.releaseHex.forEach((h) => L.push('  ' + h));
+        L.push('Signature (bytes that change on press): ' +
+          r.signature.map((s) => `[${s.offset}]=${hex2(s.pressed)} (idle ${hex2(s.idle)})`).join(' '));
+        L.push('');
+      });
+      const json = { format: MAP_FORMAT, packet: '0x23', controls: MAP.learned || {} };
+      L.push('=== MAP JSON BEGIN ===');
+      L.push(JSON.stringify(json, null, 2));
+      L.push('=== MAP JSON END ===');
+      return L.join('\n');
+    }
+
+    function mapExport() {
+      if (!Object.keys(MAP.results).length && !MAP.learned) {
+        showToast('Nothing recorded yet.', 'warn');
+        return;
+      }
+      const blob = new Blob([mapExportText()], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `zwift-ride-map-${new Date().toISOString().replace(/[:.]/g, '-')}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function mapImportFile(file) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const text = String(reader.result);
+          const m = text.match(/=== MAP JSON BEGIN ===([\s\S]*?)=== MAP JSON END ===/);
+          const data = JSON.parse(m ? m[1] : text);
+          if (!data || data.format !== MAP_FORMAT || !data.controls) {
+            throw new Error('not a Zwift Ride map log');
+          }
+          const learned = {};
+          Object.entries(data.controls).forEach(([id, e]) => {
+            if (Array.isArray(e.signature) && e.signature.length) {
+              learned[id] = { title: e.title || id, signature: e.signature };
+            }
+          });
+          if (!Object.keys(learned).length) throw new Error('no controls with signatures');
+          MAP.learned = learned;
+          mapPersist();
+          mapRender();
+          showToast(`Loaded ${Object.keys(learned).length} mapped controls.`, 'success');
+        } catch (err) {
+          showToast(`Import failed: ${err.message}`, 'error');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function mapClear() {
+      MAP.learned = null;
+      MAP.results = {};
+      mapPersist();
+      mapRender();
+      showToast('Mapping cleared. Buttons use the built-in bit layout again.', 'info');
+    }
+
+    function mapRender() {
+      const step = mapCurrentStep();
+      const progress = document.getElementById('map-progress');
+      const prompt = document.getElementById('map-prompt');
+      const status = document.getElementById('map-status');
+      const live = document.getElementById('map-live');
+      const list = document.getElementById('map-results');
+      if (!progress) return;
+
+      if (MAP.active && step) {
+        progress.textContent = `Control ${MAP.index + 1} of ${MAP.steps.length}`;
+        if (MAP.phase === 'idle' && MAP.idleSamples.length < MAP_ARM_SAMPLES) {
+          prompt.textContent = `Hands off the controller. Recording baseline (${MAP.idleSamples.length}/${MAP_ARM_SAMPLES}).`;
+        } else if (MAP.phase === 'idle') {
+          prompt.textContent = `Press and hold: ${step.title}`;
+        } else if (MAP.phase === 'pressing') {
+          prompt.textContent = 'Holding. Now release it.';
+        } else {
+          prompt.textContent = `Released. Press OK to save ${step.title}, or Redo.`;
+        }
+        status.textContent = `Press packets: ${MAP.pressSamples.length} · Release packets: ${MAP.releaseSamples.length}`;
+      } else if (MAP.steps.length && MAP.index >= MAP.steps.length) {
+        progress.textContent = 'Run complete';
+        prompt.textContent = `${Object.keys(MAP.learned || {}).length} controls mapped. Export the log.`;
+        status.textContent = 'Press Start mapping to re-record any control.';
+      } else {
+        progress.textContent = MAP.steps.length ? 'Stopped' : 'Not started';
+        prompt.textContent = state.ble.connected
+          ? 'Press Start mapping, then follow the prompts.'
+          : 'Connect the Zwift Ride, then press Start mapping.';
+        const n = Object.keys(MAP.learned || {}).length;
+        status.textContent = n ? `${n} controls already mapped. Export, import or clear.` : '';
+      }
+
+      live.textContent = `0x23 packets: ${MAP.keypadPackets} · keepalives ignored: ${MAP.keepaliveIgnored}` +
+        (MAP.lastHex ? ` · last: ${MAP.lastHex}` : '');
+
+      document.getElementById('map-ok').disabled = !(MAP.active && MAP.phase !== 'idle' && MAP.pressSamples.length);
+      document.getElementById('map-redo').disabled = !MAP.active;
+      document.getElementById('map-skip').disabled = !MAP.active;
+      document.getElementById('map-stop').disabled = !MAP.active;
+      document.getElementById('map-start').textContent = MAP.active ? 'Restart mapping' : 'Start mapping';
+
+      list.innerHTML = '';
+      MAP.steps.forEach((s, i) => {
+        const row = document.createElement('div');
+        const r = MAP.results[s.id];
+        const learned = MAP.learned && MAP.learned[s.id];
+        let mark = '·';
+        let cls = 'text-slate-500';
+        let detail = 'pending';
+        if (MAP.active && i === MAP.index) { mark = '→'; cls = 'text-zwift-orange'; detail = 'now'; }
+        else if (r && r.skipped) { mark = '–'; cls = 'text-slate-500'; detail = 'skipped'; }
+        else if (learned) {
+          mark = '✓'; cls = 'text-emerald-300';
+          detail = learned.signature.map(([off, v]) => `[${off}]=${hex2(v)}`).join(' ');
+        }
+        row.className = cls;
+        row.textContent = `${mark} ${s.title}  ${detail}`;
+        list.appendChild(row);
+      });
+    }
+
+    function mapBindEvents() {
+      document.getElementById('map-start').addEventListener('click', mapStart);
+      document.getElementById('map-ok').addEventListener('click', mapConfirm);
+      document.getElementById('map-redo').addEventListener('click', mapRedo);
+      document.getElementById('map-skip').addEventListener('click', mapSkip);
+      document.getElementById('map-stop').addEventListener('click', mapStop);
+      document.getElementById('map-export').addEventListener('click', mapExport);
+      document.getElementById('map-import').addEventListener('click', () => document.getElementById('map-file').click());
+      document.getElementById('map-file').addEventListener('change', (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (f) mapImportFile(f);
+        e.target.value = '';
+      });
+      document.getElementById('map-clear').addEventListener('click', mapClear);
+      mapLoadPersisted();
+      mapRender();
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', mapBindEvents);
+    } else {
+      mapBindEvents();
+    }
   </script>
 </body>
 </html>
