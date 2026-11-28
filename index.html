@@ -2,1454 +2,2115 @@
 <html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Zwift Ride &amp; BLE Controller Button Mapper — StrataFTMS</title>
-
-  <!-- Fonts: Inter & JetBrains Mono -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;600;700;800&display=swap" rel="stylesheet" />
-
-  <!-- Tailwind CSS -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zwift Ride Controller Mapper</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script>
     tailwind.config = {
       darkMode: 'class',
       theme: {
         extend: {
           fontFamily: {
-            sans: ['Inter', 'system-ui', 'sans-serif'],
-            mono: ['JetBrains Mono', 'monospace'],
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            zwift: {
+              orange: '#fc6719',
+              orangeHover: '#e2560d',
+              orangeDim: 'rgba(252, 103, 25, 0.16)',
+            },
+            slatex: {
+              950: '#080c14',
+              900: '#0d131f',
+              850: '#131c2e',
+              800: '#19243a',
+              750: '#21304d',
+            }
           }
         }
       }
     };
   </script>
-
-  <!-- Lucide Icons -->
-  <script src="https://unpkg.com/lucide@latest"></script>
-
   <style>
-    html, body {
-      background-color: #050810;
-      color: #f8fafc;
-      -webkit-tap-highlight-color: transparent;
-      touch-action: manipulation;
+    /* Custom subtle scrollbars and tactile athletic-tech accents */
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0d131f;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #273654;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3b4f78;
     }
 
-    button, input, textarea {
-      touch-action: manipulation;
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(252, 103, 25, 0.45); }
+      50% { box-shadow: 0 0 0 8px rgba(252, 103, 25, 0); }
+    }
+    .active-control-glow {
+      animation: pulseGlow 1.4s infinite;
     }
 
-    ::-webkit-scrollbar { width: 6px; height: 6px; }
-    ::-webkit-scrollbar-track { background: #090d18; }
-    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
-
-    @keyframes pulseRing {
-      0% { box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.55); }
-      70% { box-shadow: 0 0 0 12px rgba(249, 115, 22, 0); }
-      100% { box-shadow: 0 0 0 0 rgba(249, 115, 22, 0); }
+    /* Custom range slider styling */
+    input[type="range"].zwift-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
     }
-    .recording-pulse {
-      animation: pulseRing 1.6s infinite;
+    input[type="range"].zwift-slider::-webkit-slider-runnable-track {
+      height: 8px;
+      border-radius: 9999px;
+      background: #1e2c47;
+    }
+    input[type="range"].zwift-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      background: #fc6719;
+      border: 2px solid #ffffff;
+      margin-top: -5px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
     }
   </style>
 </head>
-<body class="min-h-screen flex flex-col bg-[#050810] text-slate-100 select-none sm:select-auto">
+<body class="bg-slatex-950 text-slate-100 font-sans antialiased min-h-screen flex flex-col selection:bg-zwift-orange selection:text-white">
 
-  <!-- Toast Notification Container -->
-  <div id="toast-container" class="fixed top-16 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none"></div>
+  <!-- Toast / Inline Notification Banner (No alert() or confirm()) -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full px-4 sm:px-0 pointer-events-none"></div>
 
-  <!-- ========================================================================
-       TOP BAR: BRAND, CONNECTION STATUS & SIMULATOR TOGGLE
-       ======================================================================== -->
-  <header class="sticky top-0 z-40 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 px-4 sm:px-6 py-3">
-    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-      <!-- Brand -->
-      <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-orange-500 to-amber-600 flex items-center justify-center shadow-lg shadow-orange-500/20 shrink-0">
-          <i data-lucide="gamepad-2" class="w-5 h-5 text-white"></i>
+  <!-- Top Navigation & Telemetry Status Header -->
+  <header class="bg-slatex-900/95 backdrop-blur border-b border-slate-800/90 sticky top-0 z-30">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 py-3.5">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <!-- Brand & Title -->
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-zwift-orange to-amber-500 flex items-center justify-center shadow-lg shadow-zwift-orange/20 shrink-0">
+            <!-- Handlebar / Controller SVG Icon -->
+            <svg class="w-6 h-6 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 12h14" />
+              <circle cx="5" cy="12" r="3" />
+              <circle cx="19" cy="12" r="3" />
+              <path d="M12 12v5" />
+              <path d="M9 19h6" />
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2.5 flex-wrap">
+              <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-white">
+                Zwift Ride Controller Mapper
+              </h1>
+              <span class="px-2 py-0.5 text-[11px] font-mono font-semibold uppercase rounded-md bg-zwift-orangeDim text-zwift-orange border border-zwift-orange/30">
+                BLE 0xFC82
+              </span>
+            </div>
+            <p class="text-xs text-slate-400">
+              Web Bluetooth telemetry decoder, visual remapper &amp; real-time app integration bridge
+            </p>
+          </div>
         </div>
-        <div>
-          <div class="font-extrabold text-base sm:text-lg tracking-tight text-white leading-none">
-            Zwift Ride <span class="text-orange-500">BLE Mapper</span>
+
+        <!-- Telemetry Pill Metrics & Connection Actions -->
+        <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+          <!-- BLE Availability Badge -->
+          <div id="ble-support-badge" class="px-2.5 py-1.5 rounded-lg bg-slatex-850 border border-slate-800 flex items-center gap-2 text-xs">
+            <span id="ble-support-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+            <span id="ble-support-text" class="font-medium text-slate-300">Checking BLE...</span>
           </div>
-          <div class="text-[11px] font-mono text-slate-400 mt-1">
-            SEQUENTIAL CAPTURE &amp; BITMASK GENERATOR FOR STRATAFTMS
+
+          <!-- Connection State Badge -->
+          <div id="conn-state-badge" class="px-3 py-1.5 rounded-lg bg-slatex-850 border border-slate-800 flex items-center gap-2 text-xs">
+            <span id="conn-state-dot" class="w-2.5 h-2.5 rounded-full bg-slate-500"></span>
+            <span class="text-slate-400">Status:</span>
+            <span id="conn-state-label" class="font-mono font-semibold text-slate-200">DISCONNECTED</span>
           </div>
+
+          <!-- Live Rate & Latency -->
+          <div class="px-3 py-1.5 rounded-lg bg-slatex-850 border border-slate-800 flex items-center gap-3 text-xs font-mono">
+            <div>
+              <span class="text-slate-400">Rate:</span>
+              <span id="metric-rate" class="text-emerald-400 font-semibold">0.0 Hz</span>
+            </div>
+            <span class="text-slate-700">|</span>
+            <div>
+              <span class="text-slate-400">Latency:</span>
+              <span id="metric-latency" class="text-sky-400 font-semibold">-- ms</span>
+            </div>
+          </div>
+
+          <!-- Simulate Controller Toggle -->
+          <button
+            id="btn-toggle-sim"
+            type="button"
+            class="px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all flex items-center gap-2 cursor-pointer bg-slatex-850 hover:bg-slatex-800 text-slate-200 border-slate-700"
+          >
+            <svg class="w-4 h-4 text-zwift-orange" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="2" y="6" width="20" height="12" rx="4" />
+              <path d="M6 12h4M8 10v4" />
+              <circle cx="15" cy="11" r="1" fill="currentColor" />
+              <circle cx="18" cy="13" r="1" fill="currentColor" />
+            </svg>
+            <span id="sim-btn-label">Simulate Controller</span>
+          </button>
+
+          <!-- Primary Web Bluetooth Connect / Disconnect Button -->
+          <button
+            id="btn-ble-connect"
+            type="button"
+            class="px-4 py-2 rounded-xl text-xs font-bold bg-zwift-orange hover:bg-zwift-orangeHover text-white shadow-md shadow-zwift-orange/25 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="m7 7 10 10-5 5V2l5 5L7 17" />
+            </svg>
+            <span id="ble-btn-label">Connect Zwift Ride</span>
+          </button>
         </div>
       </div>
 
-      <!-- Connection & Mode Actions -->
-      <div class="flex flex-wrap items-center gap-2 sm:gap-3">
-        <!-- Simulator Toggle -->
-        <button type="button" id="btn-sim-toggle" onclick="toggleSimulatorMode()" class="min-h-[44px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs sm:text-sm font-semibold text-indigo-300 flex items-center gap-2 transition">
-          <i data-lucide="cpu" class="w-4 h-4"></i>
-          <span id="sim-toggle-label">Demo Simulator: OFF</span>
-        </button>
-
-        <!-- Primary Connect / Disconnect Button -->
-        <button type="button" id="btn-ble-connect" onclick="connectBleController()" class="min-h-[44px] px-4 sm:px-5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-orange-600/25 transition">
-          <i data-lucide="bluetooth" class="w-4 h-4"></i>
-          <span id="ble-connect-label">Connect Zwift Ride / BLE Controller</span>
-        </button>
+      <!-- Single-Device Bluetooth Exclusivity Banner -->
+      <div class="mt-3 px-3.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/25 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-amber-200/90">
+        <div class="flex items-start sm:items-center gap-2">
+          <svg class="w-4 h-4 text-amber-400 shrink-0 mt-0.5 sm:mt-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+            <line x1="12" y1="9" x2="12" y2="13" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+          <span>
+            <strong>Bluetooth Exclusivity Tip:</strong> Zwift Ride controllers maintain a single active BLE link. Completely close <strong>Zwift</strong> and the <strong>Zwift Companion</strong> app (or unpair from OS/other apps) before scanning in Chrome/Edge.
+          </span>
+        </div>
+        <span id="device-info-pill" class="font-mono text-[11px] text-amber-300/80 shrink-0">
+          Target: FC82 • "RideOn" + 0x23
+        </span>
       </div>
     </div>
   </header>
 
-  <!-- ========================================================================
-       MAIN WORKSPACE GRID
-       ======================================================================== -->
-  <main class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 flex flex-col gap-6">
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
 
-    <!-- Browser Compatibility Banner (Only shown if navigator.bluetooth is missing) -->
-    <div id="ble-missing-banner" class="hidden bg-amber-950/90 border border-amber-500/40 rounded-2xl p-4 flex items-start gap-3 text-amber-100 text-xs sm:text-sm">
-      <i data-lucide="alert-triangle" class="w-5 h-5 text-amber-400 shrink-0 mt-0.5"></i>
-      <div>
-        <strong>Web Bluetooth API Not Detected:</strong> On iPadOS, open this file inside the <strong>Bluefy</strong> browser app (with iPadOS Settings &rarr; Bluefy &rarr; Bluetooth enabled), or use <strong>Chrome / Edge</strong> on desktop/Android. You can also test the full wizard right now using <strong>Demo Simulator</strong> in the top bar.
+    <!-- Simulator Sandbox Drawer (Visible when Simulate Controller is active) -->
+    <section id="simulator-panel" class="hidden bg-gradient-to-r from-slatex-900 via-slatex-850 to-slatex-900 border border-zwift-orange/40 rounded-2xl p-4 sm:p-5 shadow-xl">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 pb-3 mb-4 border-b border-slate-800">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-zwift-orange text-white uppercase">
+              Virtual Sandbox
+            </span>
+            <h2 class="text-sm sm:text-base font-bold text-white">Simulated Zwift Ride Telemetry Generator</h2>
+          </div>
+          <p class="text-xs text-slate-400 mt-0.5">
+            Hold or tap virtual buttons and scrub analog steering/brake paddles to generate realistic <span class="font-mono text-slate-300">0x23</span> packets and test output mappings.
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="sim-preset-shift" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer transition">
+            Test Shift Up Pulse
+          </button>
+          <button type="button" id="sim-preset-steer" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer transition">
+            Test Steer Sweep
+          </button>
+          <button type="button" id="sim-reset-all" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 cursor-pointer transition">
+            Release All
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+        <!-- Virtual Analog Sliders -->
+        <div class="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="bg-slatex-950/80 border border-slate-800 rounded-xl p-3">
+            <div class="flex items-center justify-between text-xs mb-1.5">
+              <span class="font-semibold text-slate-200">Left Analog Lever</span>
+              <span id="sim-left-analog-readout" class="font-mono text-zwift-orange font-semibold">0%</span>
+            </div>
+            <input id="sim-left-analog" type="range" min="-100" max="100" value="0" class="w-full zwift-slider" />
+            <div class="flex justify-between text-[10px] font-mono text-slate-500 mt-1">
+              <span>-100 (Left)</span>
+              <span>0</span>
+              <span>+100 (Right)</span>
+            </div>
+          </div>
+
+          <div class="bg-slatex-950/80 border border-slate-800 rounded-xl p-3">
+            <div class="flex items-center justify-between text-xs mb-1.5">
+              <span class="font-semibold text-slate-200">Right Analog Lever</span>
+              <span id="sim-right-analog-readout" class="font-mono text-zwift-orange font-semibold">0%</span>
+            </div>
+            <input id="sim-right-analog" type="range" min="-100" max="100" value="0" class="w-full zwift-slider" />
+            <div class="flex justify-between text-[10px] font-mono text-slate-500 mt-1">
+              <span>-100 (Brake)</span>
+              <span>0</span>
+              <span>+100 (Steer)</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Quick Hold/Tap Virtual Buttons -->
+        <div class="lg:col-span-7 flex flex-wrap gap-1.5" id="sim-quick-buttons">
+          <!-- Populated dynamically from CONTROLS definition -->
+        </div>
+      </div>
+    </section>
+
+    <!-- Primary Two-Column Studio Grid: Left = Visual Controller + Mapper Editor, Right = Integration Bridge & Raw Inspector -->
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+
+      <!-- LEFT COLUMN (7 cols on XL): Visual Handlebar Pod Studio + Selected Control Mapper -->
+      <div class="xl:col-span-7 space-y-5">
+
+        <!-- Visual Handlebar Controller Card -->
+        <section class="bg-slatex-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-lg">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+            <div>
+              <h2 class="text-base font-bold text-white flex items-center gap-2">
+                <span>Zwift Ride Handlebar Pods</span>
+                <span class="text-[11px] font-mono font-normal px-2 py-0.5 rounded bg-slate-800 text-slate-400">Click any control to map</span>
+              </h2>
+              <p class="text-xs text-slate-400">
+                Live active-low button bitmask &amp; analog lever telemetry across Left and Right pods.
+              </p>
+            </div>
+            <div class="flex items-center gap-3 text-xs font-mono">
+              <span class="flex items-center gap-1.5 text-slate-300">
+                <span class="w-2.5 h-2.5 rounded-full bg-zwift-orange inline-block"></span> Pressed / Active
+              </span>
+              <span class="flex items-center gap-1.5 text-slate-400">
+                <span class="w-2.5 h-2.5 rounded-full bg-sky-400 inline-block"></span> Selected
+              </span>
+            </div>
+          </div>
+
+          <!-- Left & Right Handlebar Pod Visual Layout -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+            <!-- LEFT POD -->
+            <div class="relative bg-gradient-to-b from-slatex-850 to-slatex-950 border border-slate-800 rounded-2xl p-4">
+              <div class="flex items-center justify-between mb-3">
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full bg-zwift-orange"></span>
+                  Left Pod (D-Pad &amp; Utility)
+                </span>
+                <span class="text-[11px] font-mono text-slate-500">SIDE 0x00</span>
+              </div>
+
+              <!-- D-Pad Cross Cluster -->
+              <div class="flex flex-col items-center justify-center my-2">
+                <button type="button" data-control-id="left_up" class="ctrl-btn w-12 h-11 rounded-t-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 flex flex-col items-center justify-center transition cursor-pointer select-none">
+                  <span class="text-sm font-bold leading-none">↑</span>
+                  <span class="text-[9px] font-mono text-slate-400 mt-0.5">UP</span>
+                </button>
+                <div class="flex items-center">
+                  <button type="button" data-control-id="left_left" class="ctrl-btn w-12 h-11 rounded-l-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 flex flex-col items-center justify-center transition cursor-pointer select-none">
+                    <span class="text-sm font-bold leading-none">←</span>
+                    <span class="text-[9px] font-mono text-slate-400 mt-0.5">L</span>
+                  </button>
+                  <div class="w-11 h-11 rounded-full bg-slatex-900 border border-slate-800 flex items-center justify-center text-[10px] font-mono text-slate-500">
+                    PAD
+                  </div>
+                  <button type="button" data-control-id="left_right" class="ctrl-btn w-12 h-11 rounded-r-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 flex flex-col items-center justify-center transition cursor-pointer select-none">
+                    <span class="text-sm font-bold leading-none">→</span>
+                    <span class="text-[9px] font-mono text-slate-400 mt-0.5">R</span>
+                  </button>
+                </div>
+                <button type="button" data-control-id="left_down" class="ctrl-btn w-12 h-11 rounded-b-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 flex flex-col items-center justify-center transition cursor-pointer select-none">
+                  <span class="text-sm font-bold leading-none">↓</span>
+                  <span class="text-[9px] font-mono text-slate-400 mt-0.5">DN</span>
+                </button>
+              </div>
+
+              <!-- Left Secondary / Utility Buttons -->
+              <div class="grid grid-cols-3 gap-2 mt-4">
+                <button type="button" data-control-id="left_z" class="ctrl-btn px-2 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-center transition cursor-pointer select-none">
+                  <div class="text-xs font-bold text-white">Z</div>
+                  <div class="text-[10px] font-mono text-slate-400">Chat/Power</div>
+                </button>
+                <button type="button" data-control-id="left_cam" class="ctrl-btn px-2 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-center transition cursor-pointer select-none">
+                  <div class="text-xs font-bold text-white">CAM</div>
+                  <div class="text-[10px] font-mono text-slate-400">View</div>
+                </button>
+                <button type="button" data-control-id="left_plus" class="ctrl-btn px-2 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-center transition cursor-pointer select-none">
+                  <div class="text-xs font-bold text-white">AUX-L</div>
+                  <div class="text-[10px] font-mono text-slate-400">Bit 6</div>
+                </button>
+              </div>
+
+              <!-- Left Analog Lever Meter -->
+              <button type="button" data-control-id="analog_left" class="ctrl-btn w-full mt-4 p-3 rounded-xl bg-slate-800/70 hover:bg-slate-800 border border-slate-700 text-left transition cursor-pointer">
+                <div class="flex items-center justify-between text-xs mb-1.5">
+                  <span class="font-semibold text-slate-200 flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-zwift-orange"></span>
+                    Left Analog Paddle
+                  </span>
+                  <span id="meter-analog_left-val" class="font-mono font-semibold text-zwift-orange">0% (0)</span>
+                </div>
+                <div class="w-full h-2.5 rounded-full bg-slatex-950 overflow-hidden relative border border-slate-800">
+                  <div class="absolute inset-y-0 left-1/2 w-px bg-slate-600 z-10"></div>
+                  <div id="meter-analog_left-bar" class="h-full bg-zwift-orange transition-all duration-75" style="width: 0%; margin-left: 50%;"></div>
+                </div>
+              </button>
+            </div>
+
+            <!-- RIGHT POD -->
+            <div class="relative bg-gradient-to-b from-slatex-850 to-slatex-950 border border-slate-800 rounded-2xl p-4">
+              <div class="flex items-center justify-between mb-3">
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full bg-zwift-orange"></span>
+                  Right Pod (Shifters &amp; Action)
+                </span>
+                <span class="text-[11px] font-mono text-slate-500">SIDE 0x01</span>
+              </div>
+
+              <!-- Right Face / Shift Buttons -->
+              <div class="grid grid-cols-2 gap-2.5 my-2">
+                <button type="button" data-control-id="right_up" class="ctrl-btn p-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-left transition cursor-pointer select-none">
+                  <div class="flex items-center justify-between">
+                    <span class="text-sm font-extrabold text-zwift-orange">SHIFT +</span>
+                    <span class="text-[10px] font-mono text-slate-400">Y / UP</span>
+                  </div>
+                  <div class="text-[11px] text-slate-400 mt-0.5">Gear Up / Action A</div>
+                </button>
+
+                <button type="button" data-control-id="right_down" class="ctrl-btn p-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-left transition cursor-pointer select-none">
+                  <div class="flex items-center justify-between">
+                    <span class="text-sm font-extrabold text-zwift-orange">SHIFT −</span>
+                    <span class="text-[10px] font-mono text-slate-400">B / DN</span>
+                  </div>
+                  <div class="text-[11px] text-slate-400 mt-0.5">Gear Down / Action B</div>
+                </button>
+
+                <button type="button" data-control-id="right_a" class="ctrl-btn p-3 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-left transition cursor-pointer select-none">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold text-white">RIDE ON</span>
+                    <span class="text-[10px] font-mono text-slate-400">A / RT</span>
+                  </div>
+                  <div class="text-[11px] text-slate-400 mt-0.5">Kudos / Confirm</div>
+                </button>
+
+                <button type="button" data-control-id="right_b" class="ctrl-btn p-3 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-left transition cursor-pointer select-none">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold text-white">U-TURN</span>
+                    <span class="text-[10px] font-mono text-slate-400">X / LT</span>
+                  </div>
+                  <div class="text-[11px] text-slate-400 mt-0.5">Turn / Back</div>
+                </button>
+              </div>
+
+              <!-- Right Secondary Buttons -->
+              <div class="grid grid-cols-2 gap-2.5 mt-3">
+                <button type="button" data-control-id="right_menu" class="ctrl-btn px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-center transition cursor-pointer select-none">
+                  <div class="text-xs font-bold text-white">MENU</div>
+                  <div class="text-[10px] font-mono text-slate-400">Options / Pause</div>
+                </button>
+                <button type="button" data-control-id="right_plus" class="ctrl-btn px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-center transition cursor-pointer select-none">
+                  <div class="text-xs font-bold text-white">AUX-R</div>
+                  <div class="text-[10px] font-mono text-slate-400">Bit 13</div>
+                </button>
+              </div>
+
+              <!-- Right Analog Lever Meter -->
+              <button type="button" data-control-id="analog_right" class="ctrl-btn w-full mt-4 p-3 rounded-xl bg-slate-800/70 hover:bg-slate-800 border border-slate-700 text-left transition cursor-pointer">
+                <div class="flex items-center justify-between text-xs mb-1.5">
+                  <span class="font-semibold text-slate-200 flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-zwift-orange"></span>
+                    Right Analog Paddle
+                  </span>
+                  <span id="meter-analog_right-val" class="font-mono font-semibold text-zwift-orange">0% (0)</span>
+                </div>
+                <div class="w-full h-2.5 rounded-full bg-slatex-950 overflow-hidden relative border border-slate-800">
+                  <div class="absolute inset-y-0 left-1/2 w-px bg-slate-600 z-10"></div>
+                  <div id="meter-analog_right-bar" class="h-full bg-zwift-orange transition-all duration-75" style="width: 0%; margin-left: 50%;"></div>
+                </div>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Mapper Editor & Profile Manager Card -->
+        <section class="bg-slatex-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-lg">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 mb-4 border-b border-slate-800">
+            <div>
+              <h2 class="text-base font-bold text-white">Control Mapper Editor</h2>
+              <p class="text-xs text-slate-400">
+                Assign semantic commands, output targets, key codes, or analog thresholds to the selected control.
+              </p>
+            </div>
+
+            <!-- Profile Presets & Save/Reset/Export/Import -->
+            <div class="flex flex-wrap items-center gap-2">
+              <select id="profile-preset-select" class="px-2.5 py-1.5 rounded-lg bg-slatex-850 border border-slate-700 text-xs font-medium text-slate-200 focus:outline-none focus:border-zwift-orange">
+                <option value="default_cycling">Preset: Indoor Cycling / Sim</option>
+                <option value="arcade_steering">Preset: Arcade Steering &amp; Shift</option>
+                <option value="stream_hud">Preset: Streamer / HUD &amp; OBS</option>
+              </select>
+              <button type="button" id="btn-save-profile" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-emerald-400 border border-slate-700 cursor-pointer transition">
+                Save
+              </button>
+              <button type="button" id="btn-reset-profile" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 border border-slate-700 cursor-pointer transition">
+                Reset
+              </button>
+              <button type="button" id="btn-export-json" class="px-2.5 py-1.5 rounded-lg bg-zwift-orange/15 hover:bg-zwift-orange/25 text-xs font-semibold text-zwift-orange border border-zwift-orange/30 cursor-pointer transition">
+                Export JSON
+              </button>
+              <button type="button" id="btn-import-json-toggle" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-sky-400 border border-slate-700 cursor-pointer transition">
+                Import JSON
+              </button>
+            </div>
+          </div>
+
+          <!-- JSON Export / Import Drawer -->
+          <div id="json-io-drawer" class="hidden mb-5 bg-slatex-950 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span id="json-io-title" class="text-xs font-mono font-semibold text-slate-300">Mapping Profile JSON</span>
+              <div class="flex items-center gap-2">
+                <button type="button" id="btn-copy-json" class="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 cursor-pointer">
+                  Copy JSON
+                </button>
+                <button type="button" id="btn-apply-import-json" class="hidden px-2.5 py-1 rounded-md bg-zwift-orange hover:bg-zwift-orangeHover text-[11px] font-semibold text-white cursor-pointer">
+                  Load into Mapper
+                </button>
+                <button type="button" id="btn-close-json-drawer" class="px-2 py-1 rounded-md text-[11px] text-slate-400 hover:text-white cursor-pointer">
+                  Close
+                </button>
+              </div>
+            </div>
+            <textarea id="json-io-textarea" rows="7" class="w-full rounded-lg bg-slate-900 border border-slate-700 p-2.5 font-mono text-xs text-emerald-300 focus:outline-none focus:border-zwift-orange"></textarea>
+          </div>
+
+          <!-- Active Control Form -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <!-- Selected Control Banner -->
+            <div class="md:col-span-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slatex-850 border border-slate-800">
+              <div class="flex items-center gap-2.5">
+                <span class="px-2 py-1 rounded-md bg-sky-500/15 text-sky-400 border border-sky-500/30 font-mono text-xs font-bold" id="editor-ctrl-id">
+                  right_up
+                </span>
+                <div>
+                  <div class="text-sm font-bold text-white" id="editor-ctrl-title">Right Pod — Shift + (Y / Up)</div>
+                  <div class="text-[11px] font-mono text-slate-400" id="editor-ctrl-meta">Type: Digital Button • Bit Index: 7 (Active Low)</div>
+                </div>
+              </div>
+              <button type="button" id="btn-test-dispatch" class="px-3 py-1.5 rounded-lg bg-zwift-orange hover:bg-zwift-orangeHover text-white text-xs font-bold shadow cursor-pointer transition self-start sm:self-auto">
+                Test Dispatch Now
+              </button>
+            </div>
+
+            <!-- Action Label / Command Name -->
+            <div>
+              <label for="map-action-label" class="block text-xs font-semibold text-slate-300 mb-1.5">
+                Action Label / Command Name
+              </label>
+              <input
+                id="map-action-label"
+                type="text"
+                list="action-suggestions"
+                placeholder="e.g. shift_up, steer_left, brake"
+                class="w-full px-3 py-2 rounded-xl bg-slatex-950 border border-slate-700 text-sm font-mono text-white focus:outline-none focus:border-zwift-orange"
+              />
+              <datalist id="action-suggestions">
+                <option value="shift_up">
+                <option value="shift_down">
+                <option value="steer_left">
+                <option value="steer_right">
+                <option value="brake">
+                <option value="toggle_hud">
+                <option value="lap_marker">
+                <option value="u_turn">
+                <option value="ride_on_kudos">
+                <option value="powerup_use">
+              </datalist>
+            </div>
+
+            <!-- Output Target Mode -->
+            <div>
+              <label for="map-target-mode" class="block text-xs font-semibold text-slate-300 mb-1.5">
+                Output Target Mode
+              </label>
+              <select
+                id="map-target-mode"
+                class="w-full px-3 py-2 rounded-xl bg-slatex-950 border border-slate-700 text-sm font-medium text-white focus:outline-none focus:border-zwift-orange"
+              >
+                <option value="keyboard">Browser Key Event (KeyboardEvent)</option>
+                <option value="websocket">Outbound WebSocket Stream</option>
+                <option value="broadcast">BroadcastChannel (Same-Origin App)</option>
+                <option value="webhook">Webhook / Custom Payload</option>
+              </select>
+            </div>
+
+            <!-- Mode-Specific Config: Keyboard Key Code -->
+            <div id="config-keyboard-box">
+              <label for="map-key-code" class="block text-xs font-semibold text-slate-300 mb-1.5">
+                Key Code (KeyboardEvent.code)
+              </label>
+              <div class="flex gap-2">
+                <input
+                  id="map-key-code"
+                  type="text"
+                  list="keycode-suggestions"
+                  placeholder="e.g. ArrowUp, KeyW, Space"
+                  class="w-full px-3 py-2 rounded-xl bg-slatex-950 border border-slate-700 text-sm font-mono text-amber-300 focus:outline-none focus:border-zwift-orange"
+                />
+                <button type="button" id="btn-capture-key" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 shrink-0 cursor-pointer">
+                  Press Key
+                </button>
+              </div>
+              <datalist id="keycode-suggestions">
+                <option value="ArrowUp">
+                <option value="ArrowDown">
+                <option value="ArrowLeft">
+                <option value="ArrowRight">
+                <option value="KeyW">
+                <option value="KeyA">
+                <option value="KeyS">
+                <option value="KeyD">
+                <option value="Space">
+                <option value="Enter">
+                <option value="KeyH">
+                <option value="KeyL">
+                <option value="KeyU">
+                <option value="KeyB">
+              </datalist>
+            </div>
+
+            <!-- Mode-Specific Config: Webhook / Custom Payload URL & Payload -->
+            <div id="config-webhook-box" class="hidden space-y-2">
+              <label for="map-webhook-url" class="block text-xs font-semibold text-slate-300 mb-1">
+                Webhook Endpoint URL (or "custom://" local event)
+              </label>
+              <input
+                id="map-webhook-url"
+                type="text"
+                placeholder="https://localhost:3000/api/zwift-ride"
+                class="w-full px-3 py-2 rounded-xl bg-slatex-950 border border-slate-700 text-xs font-mono text-sky-300 focus:outline-none focus:border-zwift-orange"
+              />
+            </div>
+
+            <!-- Analog Deadzone & Threshold -->
+            <div id="config-analog-box" class="bg-slatex-950/70 border border-slate-800 rounded-xl p-3 space-y-2.5">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-semibold text-slate-300">Analog Deadzone</span>
+                <span id="map-deadzone-val" class="font-mono text-zwift-orange font-semibold">10%</span>
+              </div>
+              <input id="map-deadzone" type="range" min="0" max="45" value="10" class="w-full zwift-slider" />
+
+              <div class="flex items-center justify-between text-xs pt-1">
+                <span class="font-semibold text-slate-300">Trigger Threshold</span>
+                <span id="map-threshold-val" class="font-mono text-sky-400 font-semibold">35%</span>
+              </div>
+              <input id="map-threshold" type="range" min="5" max="95" value="35" class="w-full zwift-slider" />
+            </div>
+
+            <!-- Enable Toggle & Custom Note -->
+            <div class="flex flex-col justify-between bg-slatex-950/70 border border-slate-800 rounded-xl p-3">
+              <label class="inline-flex items-center justify-between cursor-pointer">
+                <span class="text-xs font-semibold text-slate-200">Mapping Active</span>
+                <input id="map-enabled" type="checkbox" checked class="w-4 h-4 accent-[#fc6719] rounded cursor-pointer" />
+              </label>
+              <div class="mt-2">
+                <label for="map-custom-payload" class="block text-[11px] font-semibold text-slate-400 mb-1">
+                  Extra Payload Tag / Channel Override (Optional)
+                </label>
+                <input
+                  id="map-custom-payload"
+                  type="text"
+                  placeholder="e.g. gear_delta:+1 or scene:climb"
+                  class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono text-slate-200 focus:outline-none focus:border-zwift-orange"
+                />
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- RIGHT COLUMN (5 cols on XL): App Integration Bridge + Raw Hex Inspector -->
+      <div class="xl:col-span-5 space-y-5">
+
+        <!-- App Integration Bridge Card -->
+        <section class="bg-slatex-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-lg">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h2 class="text-base font-bold text-white">App Integration Bridge</h2>
+              <p class="text-xs text-slate-400">
+                Stream mapped events to same-origin web apps, local WebSockets, or companion scripts.
+              </p>
+            </div>
+            <span class="px-2 py-0.5 rounded-md text-[11px] font-mono bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+              LIVE BUS
+            </span>
+          </div>
+
+          <!-- BroadcastChannel Config -->
+          <div class="bg-slatex-950/80 border border-slate-800 rounded-xl p-3.5 mb-3">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold text-slate-200 flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                BroadcastChannel (Same-Origin Tab / App)
+              </span>
+              <button type="button" id="btn-ping-broadcast" class="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-emerald-300 border border-slate-700 cursor-pointer">
+                Emit Test Event
+              </button>
+            </div>
+            <div class="flex gap-2">
+              <input
+                id="broadcast-channel-name"
+                type="text"
+                value="zwift-ride-mapper"
+                class="flex-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono text-emerald-300 focus:outline-none focus:border-zwift-orange"
+              />
+              <button type="button" id="btn-apply-broadcast" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-700 cursor-pointer">
+                Bind
+              </button>
+            </div>
+          </div>
+
+          <!-- Outbound WebSocket Bridge -->
+          <div class="bg-slatex-950/80 border border-slate-800 rounded-xl p-3.5 mb-4">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold text-slate-200 flex items-center gap-2">
+                <span id="ws-status-dot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+                Outbound WebSocket Client
+              </span>
+              <span id="ws-status-label" class="text-[11px] font-mono text-slate-400">DISCONNECTED</span>
+            </div>
+            <div class="flex gap-2">
+              <input
+                id="ws-bridge-url"
+                type="text"
+                value="ws://localhost:8765"
+                class="flex-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono text-sky-300 focus:outline-none focus:border-zwift-orange"
+              />
+              <button type="button" id="btn-ws-toggle" class="px-3.5 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-xs font-semibold text-sky-300 border border-sky-500/40 cursor-pointer transition">
+                Connect
+              </button>
+            </div>
+          </div>
+
+          <!-- Companion Bridge Code Snippet Tabs (Node.js vs Python) -->
+          <div class="bg-slatex-950 border border-slate-800 rounded-xl overflow-hidden">
+            <div class="flex items-center justify-between px-3 py-2 bg-slatex-850 border-b border-slate-800">
+              <div class="flex items-center gap-1.5">
+                <button type="button" id="tab-snippet-node" class="px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold bg-zwift-orange text-white cursor-pointer">
+                  Node.js (ws)
+                </button>
+                <button type="button" id="tab-snippet-python" class="px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold text-slate-400 hover:text-white cursor-pointer">
+                  Python (websockets)
+                </button>
+              </div>
+              <button type="button" id="btn-copy-snippet" class="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 cursor-pointer">
+                Copy Snippet
+              </button>
+            </div>
+            <pre id="bridge-code-snippet" class="p-3 text-[11px] font-mono text-slate-300 overflow-x-auto leading-relaxed max-h-48"></pre>
+          </div>
+        </section>
+
+        <!-- Raw Hex / Byte Packet Inspector Card -->
+        <section class="bg-slatex-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-lg">
+          <div class="flex items-center justify-between mb-2.5">
+            <div>
+              <h2 class="text-sm font-bold text-white">Raw Packet &amp; Protocol Inspector</h2>
+              <p class="text-[11px] text-slate-400">
+                Inspects <span class="font-mono text-slate-300">0x23</span> keypad status, active-low button bitmask &amp; analog lever bytes.
+              </p>
+            </div>
+            <span id="last-msg-type" class="px-2 py-0.5 rounded bg-slate-800 font-mono text-[11px] text-zwift-orange font-semibold">
+              CMD: --
+            </span>
+          </div>
+
+          <div class="bg-slatex-950 border border-slate-800 rounded-xl p-3 font-mono text-xs space-y-2">
+            <div>
+              <div class="text-[10px] uppercase tracking-wider text-slate-500 mb-0.5">Last Raw Hex Frame</div>
+              <div id="raw-hex-display" class="text-amber-300 break-all">
+                23 08 FF FF FF FF 0F 12 0C 0A 04 08 00 10 00 0A 04 08 01 10 00
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-800/80 text-[11px]">
+              <div>
+                <span class="text-slate-500">Active-Low Mask:</span>
+                <span id="decoded-mask-hex" class="text-sky-300 ml-1">0xFFFFFFFF</span>
+              </div>
+              <div>
+                <span class="text-slate-500">Handshake:</span>
+                <span id="handshake-status-text" class="text-slate-300 ml-1">Pending</span>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
     </div>
 
-    <!-- ======================================================================
-         ROW 1: CONNECTION TELEMETRY, HANDSHAKE & SIMPLE '15' KEEPALIVE FILTER
-         ====================================================================== -->
-    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-      <!-- Device & GATT Discovery Card -->
-      <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2.5">
-            <span id="status-dot" class="w-3 h-3 rounded-full bg-slate-600"></span>
-            <div>
-              <div id="device-name-display" class="font-bold text-sm sm:text-base text-white">No Controller Connected</div>
-              <div id="device-meta-display" class="text-xs font-mono text-slate-400">Awaiting Web Bluetooth pairing or Demo Simulator</div>
-            </div>
-          </div>
-
-          <div class="flex items-center gap-2">
-            <button type="button" id="btn-handshake" onclick="sendZwiftRideHandshake()" disabled class="min-h-[40px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none border border-slate-700 text-xs font-mono font-bold text-sky-300 flex items-center gap-1.5 transition" title="Write RideOn [0x52, 0x69, 0x64, 0x65, 0x4F, 0x6E] to writable characteristics">
-              <i data-lucide="send" class="w-3.5 h-3.5"></i>
-              <span>Send Zwift Ride Handshake</span>
-            </button>
-          </div>
+    <!-- Full-Width Real-Time Event & Telemetry Log -->
+    <section class="bg-slatex-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-lg">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-3">
+        <div class="flex items-center gap-2.5">
+          <h2 class="text-base font-bold text-white">Real-Time Event &amp; Telemetry Log</h2>
+          <span id="event-count-badge" class="px-2 py-0.5 rounded-full text-[11px] font-mono bg-slate-800 text-slate-300">
+            0 events
+          </span>
         </div>
-
-        <!-- Discovered Services & Characteristics Summary -->
-        <div class="bg-slate-950 border border-slate-800/90 rounded-xl p-3 flex flex-col gap-2">
-          <div class="flex items-center justify-between text-[11px] font-mono text-slate-400">
-            <span>SUBSCRIBED NOTIFY CHARACTERISTICS (<span id="sub-count">0</span>)</span>
-            <span id="active-tx-uuid" class="text-orange-400 truncate max-w-[240px]">&mdash;</span>
-          </div>
-          <div id="char-pill-list" class="flex flex-wrap gap-1.5 text-[11px] font-mono text-slate-500">
-            <span>Connect a controller to discover primary services &amp; characteristics automatically.</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Simple Keepalive Filter Card (Only ignores exact hex '15' by default) -->
-      <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3.5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div class="font-bold text-sm sm:text-base text-white flex items-center gap-2">
-              <i data-lucide="filter" class="w-4 h-4 text-emerald-400"></i>
-              <span>Keepalive Filter (<code class="text-orange-400">15</code> Only)</span>
-            </div>
-            <div class="text-xs text-slate-400 mt-0.5">Only ignores exact hex <code class="text-orange-400">15</code> by default so all other button packets pass through.</div>
-          </div>
-
-          <button type="button" id="btn-toggle-ignore-15" onclick="toggleIgnore15()" class="min-h-[38px] px-3 rounded-xl bg-orange-600/20 border border-orange-500/50 text-[11px] font-mono font-bold text-orange-300 shrink-0 transition">
-            Ignore 15: ON
-          </button>
-        </div>
-
-        <!-- Active Exact Ignored Hex Chips -->
-        <div id="ignore-chips-list" class="flex flex-wrap gap-1.5"></div>
-
-        <!-- Add Custom Exact Ignored Hex -->
-        <form onsubmit="addCustomIgnoredHex(event)" class="flex items-center gap-2">
-          <input id="custom-ignore-hex-input" type="text" placeholder="Add exact hex to ignore (e.g. 15)..." class="flex-1 min-h-[38px] bg-slate-950 border border-slate-800 focus:border-orange-500 rounded-xl px-3 font-mono text-xs text-white placeholder-slate-500 focus:outline-none uppercase" />
-          <button type="submit" class="min-h-[38px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-orange-400 shrink-0 transition">
-            Add Hex
-          </button>
-        </form>
-
-        <div class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 font-mono text-[11px] flex items-center justify-between gap-2">
-          <span class="text-slate-400">Active Exact Ignore Rules: <strong id="baseline-count" class="text-orange-400">1</strong></span>
-          <button type="button" onclick="resetIgnoreTo15Only()" class="text-slate-400 hover:text-emerald-400 underline">Reset to 15 Only</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- ======================================================================
-         ROW 2: GUIDED SEQUENTIAL BUTTON WIZARD (LEFT) + LIVE STREAM & VERIFY (RIGHT)
-         ====================================================================== -->
-    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-
-      <!-- LEFT 7 COLS: SEQUENTIAL BUTTON CALIBRATION WIZARD -->
-      <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col gap-4 shadow-xl">
-
-        <!-- Wizard Header & Controls -->
-        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3.5">
-          <div>
-            <div class="text-[11px] font-mono font-bold uppercase tracking-wider text-orange-400">Step-by-Step Calibration</div>
-            <h2 class="text-lg sm:text-xl font-extrabold text-white">Sequential Button Recorder</h2>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-2">
-            <button type="button" id="btn-wizard-start" onclick="toggleWizardRecording()" class="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-lg transition">
-              <i data-lucide="circle-dot" class="w-4 h-4"></i>
-              <span id="wizard-start-label">Start Sequence</span>
-            </button>
-
-            <button type="button" onclick="skipCurrentWizardStep()" class="min-h-[44px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 flex items-center gap-1.5 transition">
-              <i data-lucide="skip-forward" class="w-4 h-4"></i>
-              <span>Skip</span>
-            </button>
-
-            <button type="button" onclick="resetAllRecordedMappings()" class="min-h-[44px] px-3.5 rounded-xl bg-slate-800 hover:bg-rose-950/70 border border-slate-700 hover:border-rose-500/40 text-xs font-semibold text-slate-300 hover:text-rose-300 transition">
-              Clear All
-            </button>
-          </div>
-        </div>
-
-        <!-- Active Target Prompt Banner -->
-        <div id="active-prompt-card" class="rounded-2xl border-2 border-slate-800 bg-slate-950 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition">
-          <div class="flex items-center gap-3">
-            <div id="prompt-step-badge" class="w-11 h-11 rounded-xl bg-slate-800 font-mono font-extrabold text-base text-slate-300 flex items-center justify-center shrink-0">
-              1/16
-            </div>
-            <div>
-              <div id="prompt-status-label" class="text-[11px] font-mono uppercase tracking-wider text-slate-400">Ready to Record</div>
-              <div id="prompt-target-name" class="text-base sm:text-lg font-extrabold text-white">Left D-Pad: UP</div>
-              <div id="prompt-subtext" class="text-xs text-slate-400 mt-0.5">Tap "Start Sequence" or tap any button row below to record/re-record.</div>
-            </div>
-          </div>
-
-          <!-- Simulator Virtual Button Press (Shown when Demo Simulator is ON) -->
-          <button type="button" id="btn-sim-fire-button" onclick="simulateCurrentTargetButtonPress()" class="hidden min-h-[44px] px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shrink-0 shadow-lg transition">
-            Simulate Press
-          </button>
-        </div>
-
-        <!-- Progress Bar -->
-        <div class="flex items-center gap-3">
-          <div class="flex-1 h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
-            <div id="wizard-progress-bar" class="h-full bg-gradient-to-r from-orange-500 to-emerald-500 transition-all duration-300" style="width: 0%"></div>
-          </div>
-          <span id="wizard-progress-text" class="font-mono text-xs font-bold text-slate-300 shrink-0">0 / 16 Mapped</span>
-        </div>
-
-        <!-- Add Custom Button Row -->
-        <form onsubmit="addCustomButtonRow(event)" class="flex items-center gap-2">
-          <input id="custom-button-input" type="text" placeholder="Add custom button label (e.g., Right: Hood Top Button)..." class="flex-1 min-h-[42px] bg-slate-950 border border-slate-800 focus:border-orange-500 rounded-xl px-3.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none" />
-          <button type="submit" class="min-h-[42px] px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-orange-400 flex items-center gap-1.5 shrink-0 transition">
-            <i data-lucide="plus" class="w-4 h-4"></i>
-            <span>Add Button</span>
-          </button>
-        </form>
-
-        <!-- Sequential Button Checklist -->
-        <div id="button-sequence-list" class="flex flex-col gap-2 max-h-[520px] overflow-y-auto pr-1"></div>
-      </div>
-
-      <!-- RIGHT 5 COLS: LIVE VERIFICATION + RAW PACKET STREAM MONITOR -->
-      <div class="lg:col-span-5 flex flex-col gap-6">
-
-        <!-- Live Verification Test Panel -->
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col gap-3.5">
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2">
-              <i data-lucide="check-circle-2" class="w-5 h-5 text-emerald-400"></i>
-              <h3 class="font-bold text-base text-white">Live Verification Test</h3>
-            </div>
-            <button type="button" id="btn-verify-mode" onclick="toggleVerifyMode()" class="min-h-[38px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-emerald-300 transition">
-              Test Mapped Buttons
-            </button>
-          </div>
-
-          <div id="verify-display-box" class="rounded-xl bg-slate-950 border border-slate-800 p-4 text-center flex flex-col items-center justify-center min-h-[104px] transition">
-            <div class="text-[11px] font-mono uppercase text-slate-500">Recognized Controller Input</div>
-            <div id="verify-recognized-name" class="text-xl sm:text-2xl font-black text-slate-400 mt-1">Waiting for input...</div>
-            <div id="verify-recognized-detail" class="text-xs font-mono text-slate-500 mt-1">Record buttons on the left, then press any button on your controller</div>
-          </div>
-        </div>
-
-        <!-- Last Captured Packet Inspector -->
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col gap-3">
-          <div class="flex items-center justify-between">
-            <h3 class="font-bold text-sm text-white flex items-center gap-2">
-              <i data-lucide="binary" class="w-4 h-4 text-sky-400"></i>
-              <span>Latest Active Packet Breakdown</span>
-            </h3>
-            <span id="last-pkt-time" class="font-mono text-[11px] text-slate-500">&mdash;</span>
-          </div>
-
-          <div class="grid grid-cols-2 gap-2 font-mono text-xs">
-            <div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5">
-              <div class="text-[10px] text-slate-500">HEX PAYLOAD</div>
-              <div id="inspector-hex" class="text-orange-400 font-bold mt-0.5 break-all">&mdash;</div>
-            </div>
-            <div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5">
-              <div class="text-[10px] text-slate-500">NON-ZERO / BITMASK</div>
-              <div id="inspector-diff" class="text-emerald-400 font-bold mt-0.5 break-all">&mdash;</div>
-            </div>
-            <div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5 col-span-2">
-              <div class="text-[10px] text-slate-500">BYTE ARRAY &amp; 32-BIT MASK</div>
-              <div id="inspector-bytes" class="text-sky-300 font-semibold mt-0.5 break-all">&mdash;</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Raw Packet Stream Monitor -->
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden flex flex-col flex-1 min-h-[280px]">
-          <div class="px-4 py-3 bg-slate-950/90 border-b border-slate-800 flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <i data-lucide="terminal" class="w-4 h-4 text-amber-400"></i>
-              <span class="font-bold text-xs uppercase tracking-wider text-slate-200">Raw Packet Stream</span>
-            </div>
-            <div class="flex items-center gap-2">
-              <span id="stream-counter" class="font-mono text-[11px] text-slate-400">0 pkts</span>
-              <button type="button" onclick="clearPacketStream()" class="text-xs text-slate-400 hover:text-white px-2.5 py-1 rounded bg-slate-800">Clear</button>
-            </div>
-          </div>
-
-          <div id="raw-packet-stream" class="p-3 font-mono text-[11px] leading-relaxed overflow-y-auto flex-1 max-h-[340px] space-y-1.5 bg-slate-950/60">
-            <div class="text-slate-500">[READY] Connect Zwift Ride / BLE Controller or toggle Demo Simulator to inspect packets.</div>
-          </div>
-        </div>
-
-      </div>
-    </section>
-
-    <!-- ======================================================================
-         ROW 3: EXPORTABLE MAPPING CONFIG FOR STRATAFTMS (JSON & JS MODULE)
-         ====================================================================== -->
-    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-6 flex flex-col gap-4 shadow-xl mb-8">
-      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
-        <div>
-          <div class="text-[11px] font-mono font-bold uppercase tracking-wider text-orange-400">StrataFTMS Integration Output</div>
-          <h2 class="text-lg sm:text-xl font-extrabold text-white">Exportable Controller Mapping Config</h2>
-          <p class="text-xs text-slate-400 mt-0.5">Contains Service/Characteristic UUIDs, ignored keepalive hex values, captured hex payloads, byte indices, and bitmasks.</p>
-        </div>
-
         <div class="flex flex-wrap items-center gap-2">
-          <button type="button" onclick="copyExportOutput('json')" class="min-h-[44px] px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs sm:text-sm font-bold text-sky-300 flex items-center gap-2 transition">
-            <i data-lucide="copy" class="w-4 h-4"></i>
-            <span>Copy JSON</span>
+          <select id="log-filter-select" class="px-2.5 py-1.5 rounded-lg bg-slatex-850 border border-slate-700 text-xs font-medium text-slate-200 focus:outline-none focus:border-zwift-orange">
+            <option value="ALL">All Events</option>
+            <option value="MAPPED">Mapped Dispatches Only</option>
+            <option value="TELEMETRY">Raw Telemetry Only</option>
+            <option value="BLE">BLE &amp; Handshake</option>
+          </select>
+          <button type="button" id="btn-pause-log" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-700 cursor-pointer transition">
+            Pause
           </button>
-
-          <button type="button" onclick="copyExportOutput('js')" class="min-h-[44px] px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs sm:text-sm font-bold text-emerald-300 flex items-center gap-2 transition">
-            <i data-lucide="code-2" class="w-4 h-4"></i>
-            <span>Copy JS Config</span>
-          </button>
-
-          <button type="button" onclick="downloadMappingJson()" class="min-h-[44px] px-4 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-lg transition">
-            <i data-lucide="download" class="w-4 h-4"></i>
-            <span>Download mapping.json</span>
+          <button type="button" id="btn-clear-log" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-rose-300 border border-slate-700 cursor-pointer transition">
+            Clear
           </button>
         </div>
       </div>
 
-      <!-- Format Tabs -->
-      <div class="flex items-center gap-2">
-        <button type="button" id="tab-export-json" onclick="setExportTab('json')" class="min-h-[38px] px-4 rounded-lg bg-orange-600 text-white font-mono text-xs font-bold transition">
-          mapping.json
-        </button>
-        <button type="button" id="tab-export-js" onclick="setExportTab('js')" class="min-h-[38px] px-4 rounded-lg bg-slate-800 text-slate-300 hover:text-white font-mono text-xs font-bold transition">
-          strataftms-controller-map.js
-        </button>
+      <div id="event-log-container" class="bg-slatex-950 border border-slate-800 rounded-xl h-64 overflow-y-auto p-2.5 font-mono text-xs space-y-1.5">
+        <div class="text-slate-500 text-center py-8">
+          No events yet. Click <strong>Connect Zwift Ride</strong> or enable <strong>Simulate Controller</strong> to begin streaming telemetry.
+        </div>
       </div>
-
-      <textarea id="export-output-textarea" readonly rows="14" class="w-full bg-slate-950 border border-slate-800 rounded-xl p-4 font-mono text-xs text-slate-200 leading-relaxed focus:outline-none focus:border-orange-500"></textarea>
     </section>
-
   </main>
 
   <script>
     /**
-     * ============================================================================
-     * ZWIFT RIDE & BLE CONTROLLER SEQUENTIAL BUTTON MAPPER
-     * Designed for Bluefy on iPadOS and Desktop Chrome/Edge
-     * ============================================================================
+     * Zwift Ride Controller Mapper
+     * Self-contained client application supporting:
+     * 1. Web Bluetooth connection to Zwift service 0000fc82-0000-1000-8000-00805f9b34fb
+     *    and characteristics 00000002..00000004-19ca-4651-86e5-fa29dcdd09d1 with "RideOn" handshake
+     *    and 0x23 keypad status active-low button bitmask + analog lever decoding.
+     * 2. Virtual Controller Simulator for testing without hardware or in non-BLE browsers.
+     * 3. Visual Left/Right pod controller UI & Mapper Editor with profiles and JSON export/import.
+     * 4. Integration outputs via KeyboardEvent, BroadcastChannel, WebSocket, and Webhook/Custom payload.
      */
 
-    const ZWIFT_RIDE_SERVICE_PRIMARY = '00000001-19ca-4651-86e5-fa29dcdd09d1';
-    const ZWIFT_RIDE_SERVICE_LEGACY  = '0000fc82-0000-1000-8000-00805f9b34fb';
-    const ZWIFT_RIDE_TX_CHAR         = '00000002-19ca-4651-86e5-fa29dcdd09d1';
-    const ZWIFT_RIDE_RX_CHAR         = '00000003-19ca-4651-86e5-fa29dcdd09d1';
-    const RIDE_ON_HANDSHAKE          = new Uint8Array([0x52, 0x69, 0x64, 0x65, 0x4F, 0x6E]); // "RideOn"
-
-    const BLE_OPTIONAL_SERVICES = [
-      ZWIFT_RIDE_SERVICE_PRIMARY,
-      ZWIFT_RIDE_SERVICE_LEGACY,
-      '0000fefb-0000-1000-8000-00805f9b34fb',
-      '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
-      'heart_rate',
-      'cycling_power',
-      'cycling_speed_and_cadence',
-      'fitness_machine',
-      'battery_service',
-      'device_information'
-    ];
-
-    const DEFAULT_BUTTON_SEQUENCE = [
-      { id: 'left_dpad_up',      label: 'Left D-Pad: UP',                strataAction: 'realism_up' },
-      { id: 'left_dpad_down',    label: 'Left D-Pad: DOWN',              strataAction: 'realism_down' },
-      { id: 'left_dpad_left',    label: 'Left D-Pad: LEFT',              strataAction: 'view_prev' },
-      { id: 'left_dpad_right',   label: 'Left D-Pad: RIGHT',             strataAction: 'view_next' },
-      { id: 'left_a',            label: 'Left: A Button',                strataAction: 'toggle_start' },
-      { id: 'left_b',            label: 'Left: B Button',                strataAction: 'gear_neutral' },
-      { id: 'left_z',            label: 'Left: Z / PowerUp Button',      strataAction: 'powerup' },
-      { id: 'left_shift_down',   label: 'Left: Shift Down (Inner Paddle)', strataAction: 'gear_down' },
-      { id: 'left_shift_up',     label: 'Left: Shift Up (Outer Paddle)',   strataAction: 'gear_up' },
-      { id: 'left_brake',        label: 'Left: Brake / Front Trigger',   strataAction: 'brake_front' },
-      { id: 'right_y',           label: 'Right: Y Button',               strataAction: 'lap_split' },
-      { id: 'right_x',           label: 'Right: X Button',               strataAction: 'toggle_follow' },
-      { id: 'right_z',           label: 'Right: Z / Menu Button',        strataAction: 'toggle_hud' },
-      { id: 'right_shift_down',  label: 'Right: Shift Down (Inner Paddle)', strataAction: 'gear_down' },
-      { id: 'right_shift_up',    label: 'Right: Shift Up (Outer Paddle)',   strataAction: 'gear_up' },
-      { id: 'right_brake',       label: 'Right: Brake / Rear Trigger',   strataAction: 'brake_rear' }
-    ];
-
-    const state = {
-      connected: false,
-      simMode: false,
-      simInterval: null,
-      device: null,
-      server: null,
-      discoveredServices: [],
-      notifyCharacteristics: [],
-      writeCharacteristics: [],
-      lastActiveCharUuid: null,
-
-      // Simple exact-hex keepalive filtering: ONLY '15' is ignored by default
-      ignore15Enabled: true,
-      ignoredHexSet: new Set(['15']),
-      packetCount: 0,
-
-      // Sequential Wizard State
-      buttons: DEFAULT_BUTTON_SEQUENCE.map(b => ({ ...b, capture: null })),
-      currentIndex: 0,
-      isRecording: false,
-      lastCapturedSlotIdx: null,
-      lastCapturedHex: null,
-      lastCapturedAt: 0,
-
-      verifyMode: false,
-      exportTab: 'json'
+    // =========================================================================
+    // 1. CONSTANTS & PROTOCOL DEFINITIONS
+    // =========================================================================
+    const ZWIFT_BLE_CONFIG = {
+      serviceUuid: '0000fc82-0000-1000-8000-00805f9b34fb',
+      fallbackServiceUuid: '00000001-19ca-4651-86e5-fa29dcdd09d1',
+      notifyCharUuid: '00000002-19ca-4651-86e5-fa29dcdd09d1',
+      writeCharUuid: '00000003-19ca-4651-86e5-fa29dcdd09d1',
+      indicateCharUuid: '00000004-19ca-4651-86e5-fa29dcdd09d1',
+      handshakeAscii: 'RideOn',
+      msgKeypadStatus: 0x23
     };
 
-    // ============================================================================
-    // 1. INITIALIZATION & UI HELPERS
-    // ============================================================================
-    window.addEventListener('DOMContentLoaded', () => {
-      if (window.lucide) {
-        try { lucide.createIcons(); } catch (_) {}
+    // Controller definitions across Left Pod, Right Pod, and Analog Paddles
+    const CONTROLS = [
+      // Left Pod buttons (active-low bit indices)
+      { id: 'left_up', title: 'Left Pod — Up (D-Pad)', pod: 'Left Pod', kind: 'button', bitIndex: 0, simKey: 'ArrowUp' },
+      { id: 'left_down', title: 'Left Pod — Down (D-Pad)', pod: 'Left Pod', kind: 'button', bitIndex: 1, simKey: 'ArrowDown' },
+      { id: 'left_left', title: 'Left Pod — Left (D-Pad)', pod: 'Left Pod', kind: 'button', bitIndex: 2, simKey: 'ArrowLeft' },
+      { id: 'left_right', title: 'Left Pod — Right (D-Pad)', pod: 'Left Pod', kind: 'button', bitIndex: 3, simKey: 'ArrowRight' },
+      { id: 'left_z', title: 'Left Pod — Z (Chat / Power)', pod: 'Left Pod', kind: 'button', bitIndex: 4, simKey: 'KeyZ' },
+      { id: 'left_cam', title: 'Left Pod — Camera View', pod: 'Left Pod', kind: 'button', bitIndex: 5, simKey: 'KeyC' },
+      { id: 'left_plus', title: 'Left Pod — Aux Left', pod: 'Left Pod', kind: 'button', bitIndex: 6, simKey: 'KeyQ' },
+
+      // Right Pod buttons
+      { id: 'right_up', title: 'Right Pod — Shift + (Y / Up)', pod: 'Right Pod', kind: 'button', bitIndex: 7, simKey: 'Equal' },
+      { id: 'right_down', title: 'Right Pod — Shift − (B / Down)', pod: 'Right Pod', kind: 'button', bitIndex: 8, simKey: 'Minus' },
+      { id: 'right_a', title: 'Right Pod — Ride On (A)', pod: 'Right Pod', kind: 'button', bitIndex: 9, simKey: 'KeyE' },
+      { id: 'right_b', title: 'Right Pod — U-Turn (X)', pod: 'Right Pod', kind: 'button', bitIndex: 10, simKey: 'KeyU' },
+      { id: 'right_menu', title: 'Right Pod — Menu', pod: 'Right Pod', kind: 'button', bitIndex: 11, simKey: 'Escape' },
+      { id: 'right_plus', title: 'Right Pod — Aux Right', pod: 'Right Pod', kind: 'button', bitIndex: 12, simKey: 'KeyR' },
+
+      // Analog Steering / Braking Levers
+      { id: 'analog_left', title: 'Left Analog Paddle (Steer / Brake)', pod: 'Left Pod', kind: 'analog', axisIndex: 0 },
+      { id: 'analog_right', title: 'Right Analog Paddle (Steer / Brake)', pod: 'Right Pod', kind: 'analog', axisIndex: 1 }
+    ];
+
+    const PRESET_PROFILES = {
+      default_cycling: {
+        name: 'Indoor Cycling / Sim',
+        mappings: {
+          left_up: { enabled: true, action: 'toggle_hud', mode: 'broadcast', keyCode: 'KeyH', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: 'hud:toggle' },
+          left_down: { enabled: true, action: 'lap_marker', mode: 'broadcast', keyCode: 'KeyL', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: 'lap:mark' },
+          left_left: { enabled: true, action: 'steer_left', mode: 'keyboard', keyCode: 'ArrowLeft', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: '' },
+          left_right: { enabled: true, action: 'steer_right', mode: 'keyboard', keyCode: 'ArrowRight', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: '' },
+          left_z: { enabled: true, action: 'powerup_use', mode: 'keyboard', keyCode: 'Space', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: '' },
+          left_cam: { enabled: true, action: 'camera_cycle', mode: 'keyboard', keyCode: 'KeyC', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: '' },
+          left_plus: { enabled: true, action: 'aux_left', mode: 'websocket', keyCode: 'KeyQ', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: 'aux:left' },
+
+          right_up: { enabled: true, action: 'shift_up', mode: 'keyboard', keyCode: 'ArrowUp', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: 'gear:+1' },
+          right_down: { enabled: true, action: 'shift_down', mode: 'keyboard', keyCode: 'ArrowDown', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: 'gear:-1' },
+          right_a: { enabled: true, action: 'ride_on_kudos', mode: 'broadcast', keyCode: 'Enter', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: 'kudos:send' },
+          right_b: { enabled: true, action: 'u_turn', mode: 'keyboard', keyCode: 'KeyU', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: '' },
+          right_menu: { enabled: true, action: 'toggle_menu', mode: 'keyboard', keyCode: 'Escape', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: '' },
+          right_plus: { enabled: true, action: 'aux_right', mode: 'websocket', keyCode: 'KeyR', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: 'aux:right' },
+
+          analog_left: { enabled: true, action: 'steer_left_paddle', mode: 'broadcast', keyCode: 'ArrowLeft', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: 'axis:left' },
+          analog_right: { enabled: true, action: 'brake_paddle', mode: 'broadcast', keyCode: 'Space', deadzone: 10, threshold: 35, webhookUrl: '', customPayload: 'axis:right' }
+        }
+      },
+      arcade_steering: {
+        name: 'Arcade Steering & Shift',
+        mappings: {
+          left_up: { enabled: true, action: 'nitro_boost', mode: 'keyboard', keyCode: 'KeyW', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
+          left_down: { enabled: true, action: 'brake_hold', mode: 'keyboard', keyCode: 'KeyS', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
+          left_left: { enabled: true, action: 'steer_left', mode: 'keyboard', keyCode: 'KeyA', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
+          left_right: { enabled: true, action: 'steer_right', mode: 'keyboard', keyCode: 'KeyD', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
+          left_z: { enabled: true, action: 'horn', mode: 'websocket', keyCode: 'KeyH', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: 'horn:honk' },
+          left_cam: { enabled: true, action: 'camera_toggle', mode: 'keyboard', keyCode: 'KeyC', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
+          left_plus: { enabled: true, action: 'handbrake', mode: 'keyboard', keyCode: 'Space', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
+
+          right_up: { enabled: true, action: 'shift_up', mode: 'keyboard', keyCode: 'ArrowUp', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
+          right_down: { enabled: true, action: 'shift_down', mode: 'keyboard', keyCode: 'ArrowDown', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
+          right_a: { enabled: true, action: 'confirm', mode: 'keyboard', keyCode: 'Enter', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
+          right_b: { enabled: true, action: 'reset_car', mode: 'keyboard', keyCode: 'KeyR', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
+          right_menu: { enabled: true, action: 'pause', mode: 'keyboard', keyCode: 'Escape', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: '' },
+          right_plus: { enabled: true, action: 'drift', mode: 'websocket', keyCode: 'ShiftLeft', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: 'drift:engage' },
+
+          analog_left: { enabled: true, action: 'steer_axis', mode: 'websocket', keyCode: 'ArrowLeft', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: 'steer_analog' },
+          analog_right: { enabled: true, action: 'throttle_brake_axis', mode: 'websocket', keyCode: 'ArrowUp', deadzone: 8, threshold: 30, webhookUrl: '', customPayload: 'pedal_analog' }
+        }
+      },
+      stream_hud: {
+        name: 'Streamer / HUD & OBS',
+        mappings: {
+          left_up: { enabled: true, action: 'obs_scene_1', mode: 'websocket', keyCode: 'F1', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'obs:scene:ride' },
+          left_down: { enabled: true, action: 'obs_scene_2', mode: 'websocket', keyCode: 'F2', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'obs:scene:stats' },
+          left_left: { enabled: true, action: 'prev_overlay', mode: 'broadcast', keyCode: 'ArrowLeft', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'overlay:prev' },
+          left_right: { enabled: true, action: 'next_overlay', mode: 'broadcast', keyCode: 'ArrowRight', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'overlay:next' },
+          left_z: { enabled: true, action: 'mute_mic', mode: 'websocket', keyCode: 'KeyM', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'mic:toggle' },
+          left_cam: { enabled: true, action: 'pip_toggle', mode: 'broadcast', keyCode: 'KeyP', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'pip:toggle' },
+          left_plus: { enabled: true, action: 'clip_moment', mode: 'webhook', keyCode: 'F9', deadzone: 10, threshold: 40, webhookUrl: 'http://localhost:8765/clip', customPayload: 'clip:save' },
+
+          right_up: { enabled: true, action: 'shift_up', mode: 'broadcast', keyCode: 'ArrowUp', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'gear:up' },
+          right_down: { enabled: true, action: 'shift_down', mode: 'broadcast', keyCode: 'ArrowDown', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'gear:down' },
+          right_a: { enabled: true, action: 'mark_split', mode: 'broadcast', keyCode: 'KeyS', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'split:mark' },
+          right_b: { enabled: true, action: 'toggle_chat', mode: 'broadcast', keyCode: 'KeyT', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'chat:toggle' },
+          right_menu: { enabled: true, action: 'record_toggle', mode: 'websocket', keyCode: 'F10', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'rec:toggle' },
+          right_plus: { enabled: true, action: 'highlight', mode: 'broadcast', keyCode: 'KeyB', deadzone: 10, threshold: 40, webhookUrl: '', customPayload: 'highlight:add' },
+
+          analog_left: { enabled: true, action: 'volume_trim', mode: 'websocket', keyCode: 'ArrowLeft', deadzone: 12, threshold: 35, webhookUrl: '', customPayload: 'volume:left' },
+          analog_right: { enabled: true, action: 'zoom_trim', mode: 'broadcast', keyCode: 'ArrowRight', deadzone: 12, threshold: 35, webhookUrl: '', customPayload: 'zoom:right' }
+        }
       }
-      if (!navigator.bluetooth) {
-        document.getElementById('ble-missing-banner').classList.remove('hidden');
+    };
+
+    const STORAGE_KEY = 'zwift_ride_mapper_profile_v1';
+
+    // =========================================================================
+    // 2. APPLICATION STATE
+    // =========================================================================
+    const state = {
+      selectedControlId: 'right_up',
+      mappings: JSON.parse(JSON.stringify(PRESET_PROFILES.default_cycling.mappings)),
+      activeButtons: new Set(),
+      analogValues: {
+        analog_left: 0,  // -100 to +100
+        analog_right: 0  // -100 to +100
+      },
+      analogTriggeredState: {
+        analog_left: false,
+        analog_right: false
+      },
+      simEnabled: false,
+      ble: {
+        device: null,
+        server: null,
+        writeChar: null,
+        notifyChar: null,
+        indicateChar: null,
+        connected: false,
+        handshakeComplete: false
+      },
+      broadcastChannelName: 'zwift-ride-mapper',
+      broadcastChannel: null,
+      ws: null,
+      wsConnected: false,
+      logPaused: false,
+      logFilter: 'ALL',
+      eventCount: 0,
+      packetTimestamps: [],
+      lastLatencyMs: null,
+      capturingKey: false,
+      activeSnippetTab: 'node'
+    };
+
+    // =========================================================================
+    // 3. UI HELPERS & TOAST SYSTEM (NO ALERT / CONFIRM)
+    // =========================================================================
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const colorMap = {
+        info: 'bg-slatex-850 border-slate-700 text-slate-100',
+        success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200',
+        warn: 'bg-amber-950/95 border-amber-500/50 text-amber-200',
+        error: 'bg-rose-950/95 border-rose-500/50 text-rose-200'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-4 py-2.5 rounded-xl border text-xs font-medium shadow-xl transition-all duration-200 ${colorMap[type] || colorMap.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(6px)';
+        setTimeout(() => el.remove(), 220);
+      }, 3200);
+    }
+
+    function bytesToHex(uint8Array) {
+      return Array.from(uint8Array)
+        .map((b) => b.toString(16).padStart(2, '0').toUpperCase())
+        .join(' ');
+    }
+
+    function appendLog(category, badgeLabel, badgeColor, summary, detail = '') {
+      if (state.logPaused) return;
+      if (state.logFilter !== 'ALL' && state.logFilter !== category) return;
+
+      const container = document.getElementById('event-log-container');
+      if (state.eventCount === 0) {
+        container.innerHTML = '';
       }
-      syncIgnore15ButtonUI();
-      renderIgnoreChips();
-      renderButtonSequenceList();
-      updateWizardPromptUI();
-      refreshExportOutput();
-    });
+      state.eventCount += 1;
+      document.getElementById('event-count-badge').textContent = `${state.eventCount} events`;
+
+      const now = new Date();
+      const ts = now.toISOString().split('T')[1].slice(0, 12);
+
+      const row = document.createElement('div');
+      row.className = 'flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2.5 px-2.5 py-1.5 rounded-lg bg-slate-900/80 border border-slate-800/80 hover:border-slate-700';
+      row.innerHTML = `
+        <span class="text-[11px] text-slate-500 shrink-0">${ts}</span>
+        <span class="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase shrink-0 ${badgeColor}">${badgeLabel}</span>
+        <span class="text-slate-200 font-medium break-all">${escapeHtml(summary)}</span>
+        ${detail ? `<span class="text-slate-400 text-[11px] sm:ml-auto truncate max-w-md" title="${escapeHtml(detail)}">${escapeHtml(detail)}</span>` : ''}
+      `;
+
+      container.prepend(row);
+      // Cap DOM rows to 200 for smooth performance
+      while (container.children.length > 200) {
+        container.removeChild(container.lastChild);
+      }
+    }
 
     function escapeHtml(str) {
-      return String(str ?? '')
+      return String(str)
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
+        .replace(/"/g, '&quot;');
     }
 
-    function bytesToHex(bytes) {
-      if (!Array.isArray(bytes) || bytes.length === 0) return '';
-      return bytes.map(b => (Number(b) & 0xff).toString(16).padStart(2, '0').toUpperCase()).join(' ');
-    }
-
-    function normalizeHexString(raw) {
-      if (!raw) return '';
-      const cleaned = String(raw)
-        .replace(/0x/gi, '')
-        .replace(/[^0-9a-fA-F]/g, ' ')
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean);
-      const bytes = [];
-      for (const tok of cleaned) {
-        const pair = tok.length % 2 === 1 ? '0' + tok : tok;
-        for (let i = 0; i < pair.length; i += 2) {
-          const val = parseInt(pair.slice(i, i + 2), 16);
-          if (!Number.isNaN(val)) bytes.push(val);
-        }
+    // =========================================================================
+    // 4. TELEMETRY RATE & LATENCY METRICS
+    // =========================================================================
+    function recordPacketMetric(startTimeMs) {
+      const now = performance.now();
+      state.packetTimestamps.push(now);
+      // Keep timestamps from last 2 seconds
+      while (state.packetTimestamps.length > 0 && now - state.packetTimestamps[0] > 2000) {
+        state.packetTimestamps.shift();
       }
-      return bytesToHex(bytes);
-    }
+      const hz = (state.packetTimestamps.length / 2).toFixed(1);
+      document.getElementById('metric-rate').textContent = `${hz} Hz`;
 
-    function formatBleError(err) {
-      if (!err) return 'Empty BLE rejection (check iPadOS Settings -> Bluefy -> Bluetooth)';
-      if (typeof err === 'string') return err;
-      if (err.message) return `${err.name || 'Error'}: ${err.message}`;
-      try {
-        const serialized = JSON.stringify(err, Object.getOwnPropertyNames(err));
-        return serialized && serialized !== '{}' ? serialized : String(err);
-      } catch (_) {
-        return String(err);
+      if (typeof startTimeMs === 'number') {
+        const latency = Math.max(0.1, now - startTimeMs);
+        state.lastLatencyMs = latency.toFixed(1);
+        document.getElementById('metric-latency').textContent = `${state.lastLatencyMs} ms`;
       }
     }
 
-    function showToast(msg, type = 'info') {
-      const container = document.getElementById('toast-container');
-      if (!container) return;
-      const styles = {
-        info: 'bg-slate-900 border-sky-500/50 text-sky-100',
-        success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-100',
-        warn: 'bg-amber-950/95 border-amber-500/50 text-amber-100',
-        error: 'bg-rose-950/95 border-rose-500/50 text-rose-100'
-      };
-      const el = document.createElement('div');
-      el.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-2xl text-xs sm:text-sm font-medium flex items-center justify-between gap-3 ${styles[type] || styles.info}`;
-      el.innerHTML = `<span>${escapeHtml(msg)}</span><button type="button" onclick="this.parentElement.remove()" class="opacity-70 hover:opacity-100 px-1">&#10005;</button>`;
-      container.appendChild(el);
-      setTimeout(() => { if (el.parentElement) el.remove(); }, 4000);
-    }
-
-    // ============================================================================
-    // 2. SIMPLE '15' KEEPALIVE FILTER MANAGEMENT
-    // ============================================================================
-    function isKeepaliveIgnored(hex) {
-      if (state.ignore15Enabled && hex === '15') return true;
-      return state.ignoredHexSet.has(hex);
-    }
-
-    function toggleIgnore15() {
-      state.ignore15Enabled = !state.ignore15Enabled;
-      if (state.ignore15Enabled) {
-        state.ignoredHexSet.add('15');
-      } else {
-        state.ignoredHexSet.delete('15');
+    // =========================================================================
+    // 5. ZWIFT RIDE PACKET DECODER (0x23 KEYPAD STATUS + ACTIVE-LOW BITMASK)
+    // =========================================================================
+    /**
+     * Reads a protobuf/LEB128 varint from a Uint8Array starting at `offset`.
+     */
+    function readVarint(bytes, offset) {
+      let value = 0;
+      let shift = 0;
+      let pos = offset;
+      while (pos < bytes.length) {
+        const b = bytes[pos++];
+        value |= (b & 0x7f) << shift;
+        if ((b & 0x80) === 0) break;
+        shift += 7;
       }
-      syncIgnore15ButtonUI();
-      renderIgnoreChips();
-      refreshExportOutput();
-      showToast(state.ignore15Enabled ? "Ignoring exact '15' keepalive packets." : "Not ignoring '15' packets.", 'info');
+      return { value, nextOffset: pos };
     }
 
-    function syncIgnore15ButtonUI() {
-      const btn = document.getElementById('btn-toggle-ignore-15');
-      if (!btn) return;
-      if (state.ignore15Enabled) {
-        btn.textContent = 'Ignore 15: ON';
-        btn.className = 'min-h-[38px] px-3 rounded-xl bg-orange-600/20 border border-orange-500/50 text-[11px] font-mono font-bold text-orange-300 shrink-0 transition';
-      } else {
-        btn.textContent = 'Ignore 15: OFF';
-        btn.className = 'min-h-[38px] px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-mono font-bold text-slate-300 shrink-0 transition';
-      }
-    }
+    /**
+     * Decodes a Zwift Ride BLE packet.
+     * Supports:
+     *  - Message ID 0x23: Keypad status (active-low button bitmask + analog lever values)
+     *  - Periodic 0x19 / 0x15 keepalive frames
+     */
+    function decodeZwiftPacket(dataView) {
+      const startPerf = performance.now();
+      const bytes = new Uint8Array(dataView.buffer, dataView.byteOffset, dataView.byteLength);
+      const hexStr = bytesToHex(bytes);
 
-    function addCustomIgnoredHex(e) {
-      e.preventDefault();
-      const input = document.getElementById('custom-ignore-hex-input');
-      const norm = normalizeHexString(input.value);
-      if (!norm) {
-        showToast('Enter a valid hex value, e.g. 15.', 'warn');
-        return;
-      }
-      state.ignoredHexSet.add(norm);
-      if (norm === '15') state.ignore15Enabled = true;
-      input.value = '';
-      syncIgnore15ButtonUI();
-      renderIgnoreChips();
-      refreshExportOutput();
-      showToast(`Added exact hex "${norm}" to ignore list.`, 'success');
-    }
+      document.getElementById('raw-hex-display').textContent = hexStr || '--';
+      if (!bytes.length) return;
 
-    function removeIgnoredHex(hex) {
-      state.ignoredHexSet.delete(hex);
-      if (hex === '15') state.ignore15Enabled = false;
-      syncIgnore15ButtonUI();
-      renderIgnoreChips();
-      refreshExportOutput();
-      showToast(`Removed "${hex}" from ignore list.`, 'info');
-    }
+      const msgId = bytes[0];
+      document.getElementById('last-msg-type').textContent = `CMD: 0x${msgId.toString(16).padStart(2, '0').toUpperCase()}`;
 
-    function resetIgnoreTo15Only() {
-      state.ignoredHexSet.clear();
-      state.ignoredHexSet.add('15');
-      state.ignore15Enabled = true;
-      syncIgnore15ButtonUI();
-      renderIgnoreChips();
-      refreshExportOutput();
-      showToast("Reset filter to ignore exact '15' only.", 'info');
-    }
+      if (msgId === ZWIFT_BLE_CONFIG.msgKeypadStatus) {
+        // Extract 32-bit active-low button bitmask if present
+        // Zwift Ride 0x23 packets often carry a varint/fixed bitmask where 0 = pressed, 1 = released
+        let activeLowMask = 0xffffffff;
+        let leftAnalogRaw = 0;
+        let rightAnalogRaw = 0;
 
-    function renderIgnoreChips() {
-      const container = document.getElementById('ignore-chips-list');
-      const countEl = document.getElementById('baseline-count');
-      const rules = Array.from(state.ignoredHexSet);
-      if (countEl) countEl.textContent = String(rules.length);
-      if (!container) return;
-
-      if (rules.length === 0) {
-        container.innerHTML = '<span class="text-[11px] font-mono text-slate-500">No packets ignored — all incoming packets captured.</span>';
-        return;
-      }
-
-      container.innerHTML = rules.map(hex => `
-        <button type="button" onclick="removeIgnoredHex('${escapeHtml(hex)}')" title="Tap to remove ${escapeHtml(hex)}" class="min-h-[32px] px-2.5 py-1 rounded-lg bg-orange-500/20 border border-orange-500/50 text-orange-300 hover:bg-rose-950/70 hover:text-rose-300 font-mono text-[11px] font-bold flex items-center gap-1.5 transition">
-          <span>${escapeHtml(hex)}</span>
-          <span class="text-slate-400">&times;</span>
-        </button>
-      `).join('');
-    }
-
-    // ============================================================================
-    // 3. WEB BLUETOOTH CONNECTION & RESILIENT GATT / HANDSHAKE HANDLING
-    // ============================================================================
-    function connectBleController() {
-      if (state.connected && state.device) {
         try {
-          if (state.device.gatt && state.device.gatt.connected) {
-            state.device.gatt.disconnect();
-          }
-        } catch (err) {
-          logStream('WARN', `Disconnect warning: ${formatBleError(err)}`);
-        }
-        handleDisconnected();
-        return;
-      }
+          if (bytes.length >= 2) {
+            // Inspect protobuf-like fields starting at byte 1
+            let cursor = 1;
+            while (cursor < bytes.length) {
+              const tagInfo = readVarint(bytes, cursor);
+              const tag = tagInfo.value;
+              cursor = tagInfo.nextOffset;
+              if (cursor >= bytes.length) break;
 
-      if (!navigator.bluetooth || typeof navigator.bluetooth.requestDevice !== 'function') {
-        const msg = 'Web Bluetooth API not available here. Use Bluefy on iPadOS or Chrome/Edge on desktop/Android.';
-        logStream('ERR', msg);
-        showToast(msg, 'error');
-        return;
-      }
+              const fieldNum = tag >> 3;
+              const wireType = tag & 0x07;
 
-      logStream('SYS', 'Requesting Web Bluetooth device...');
-      showToast('Scanning for Zwift Ride / BLE controllers...', 'info');
+              if (wireType === 0) {
+                // Varint field (often button bitmask when fieldNum === 1)
+                const v = readVarint(bytes, cursor);
+                if (fieldNum === 1) {
+                  activeLowMask = v.value >>> 0;
+                }
+                cursor = v.nextOffset;
+              } else if (wireType === 2) {
+                // Length-delimited submessage (e.g. AnalogButtons group)
+                const lenInfo = readVarint(bytes, cursor);
+                const subLen = lenInfo.value;
+                cursor = lenInfo.nextOffset;
+                const subEnd = Math.min(bytes.length, cursor + subLen);
 
-      let requestPromise;
-      try {
-        requestPromise = navigator.bluetooth.requestDevice({
-          acceptAllDevices: true,
-          optionalServices: BLE_OPTIONAL_SERVICES
-        });
-      } catch (syncErr) {
-        const msg = formatBleError(syncErr);
-        logStream('ERR', `requestDevice error: ${msg}`);
-        showToast(`BLE Scan Error: ${msg}`, 'error');
-        return;
-      }
+                // Parse inner entries for analog lever values
+                while (cursor < subEnd) {
+                  const subTagInfo = readVarint(bytes, cursor);
+                  const subTag = subTagInfo.value;
+                  cursor = subTagInfo.nextOffset;
+                  const subField = subTag >> 3;
+                  const subWire = subTag & 0x07;
 
-      Promise.resolve(requestPromise)
-        .then(async (device) => {
-          if (!device) {
-            logStream('WARN', 'No BLE device selected.');
-            return;
-          }
+                  if (subWire === 2) {
+                    const itemLenInfo = readVarint(bytes, cursor);
+                    const itemLen = itemLenInfo.value;
+                    cursor = itemLenInfo.nextOffset;
+                    const itemEnd = Math.min(subEnd, cursor + itemLen);
 
-          state.device = device;
-          try {
-            device.removeEventListener('gattserverdisconnected', handleDisconnected);
-          } catch (_) {}
-          device.addEventListener('gattserverdisconnected', handleDisconnected);
-
-          const label = (device.name && device.name.trim()) ? device.name.trim() : 'BLE Controller';
-          logStream('SYS', `Selected ${label}. Connecting GATT...`);
-
-          if (!device.gatt || typeof device.gatt.connect !== 'function') {
-            throw new Error('Device has no GATT server.');
-          }
-
-          let server = null;
-          try {
-            server = await device.gatt.connect();
-          } catch (gattErr) {
-            throw new Error(`GATT connect failed: ${formatBleError(gattErr)}`);
-          }
-
-          state.server = server;
-          logStream('SUB', `Connected to ${label}`);
-
-          try {
-            await discoverAllServicesAndCharacteristics(server);
-          } catch (discErr) {
-            logStream('WARN', `Service discovery notice: ${formatBleError(discErr)}`);
-          }
-
-          try {
-            await sendZwiftRideHandshake(true);
-          } catch (hsErr) {
-            logStream('WARN', `Handshake notice: ${formatBleError(hsErr)}`);
-          }
-
-          if (state.simMode) {
-            try { toggleSimulatorMode(); } catch (_) {}
-          }
-
-          state.connected = true;
-          updateConnectionUI(true, label);
-          showToast(`Connected to ${label}!`, 'success');
-        })
-        .catch((err) => {
-          if (err && err.name === 'NotFoundError') {
-            logStream('SYS', 'Device selection cancelled.');
-            return;
-          }
-          const msg = formatBleError(err);
-          logStream('ERR', `BLE error: ${msg}`);
-          showToast(`BLE Error: ${msg}`, 'error');
-        });
-    }
-
-    async function discoverAllServicesAndCharacteristics(server) {
-      state.discoveredServices = [];
-      state.notifyCharacteristics = [];
-      state.writeCharacteristics = [];
-
-      let services = [];
-      if (server && typeof server.getPrimaryServices === 'function') {
-        try {
-          services = await server.getPrimaryServices();
-        } catch (err) {
-          logStream('WARN', `getPrimaryServices fallback: ${formatBleError(err)}`);
-        }
-      }
-
-      if (!Array.isArray(services) || services.length === 0) {
-        services = [];
-        for (const svcUuid of BLE_OPTIONAL_SERVICES) {
-          try {
-            const svc = await server.getPrimaryService(svcUuid);
-            if (svc) services.push(svc);
-          } catch (_) {}
-        }
-      }
-
-      for (const svc of services) {
-        if (!svc || !svc.uuid) continue;
-        state.discoveredServices.push(svc.uuid);
-
-        let chars = [];
-        try {
-          chars = await svc.getCharacteristics();
-        } catch (err) {
-          logStream('WARN', `Chars skipped on ${shortUuid(svc.uuid)}: ${formatBleError(err)}`);
-          continue;
-        }
-
-        for (const ch of chars) {
-          if (!ch) continue;
-          const props = ch.properties || {};
-
-          if (props.notify || props.indicate) {
-            try {
-              if (typeof ch.startNotifications === 'function') {
-                await ch.startNotifications();
+                    let loc = null;
+                    let val = 0;
+                    while (cursor < itemEnd) {
+                      const fTagInfo = readVarint(bytes, cursor);
+                      const fTag = fTagInfo.value;
+                      cursor = fTagInfo.nextOffset;
+                      const fNum = fTag >> 3;
+                      const fWire = fTag & 0x07;
+                      if (fWire === 0) {
+                        const fv = readVarint(bytes, cursor);
+                        // ZigZag decode for sint32
+                        const zigzag = (fv.value >>> 1) ^ -(fv.value & 1);
+                        if (fNum === 1) loc = zigzag;
+                        if (fNum === 2) val = zigzag;
+                        cursor = fv.nextOffset;
+                      } else {
+                        cursor = itemEnd;
+                      }
+                    }
+                    if (loc === 0) leftAnalogRaw = val;
+                    if (loc === 1) rightAnalogRaw = val;
+                    cursor = itemEnd;
+                  } else if (subWire === 0) {
+                    const skipV = readVarint(bytes, cursor);
+                    cursor = skipV.nextOffset;
+                  } else {
+                    cursor = subEnd;
+                  }
+                }
+                cursor = subEnd;
+              } else if (wireType === 5) {
+                // 32-bit fixed
+                if (cursor + 4 <= bytes.length && fieldNum === 1) {
+                  activeLowMask = dataView.getUint32(cursor, true);
+                }
+                cursor += 4;
+              } else {
+                break;
               }
-              try {
-                ch.removeEventListener('characteristicvaluechanged', onCharacteristicNotification);
-              } catch (_) {}
-              ch.addEventListener('characteristicvaluechanged', onCharacteristicNotification);
-              state.notifyCharacteristics.push(ch);
-              logStream('SUB', `Subscribed (${props.notify ? 'notify' : 'indicate'}) on ${shortUuid(ch.uuid)}`);
-            } catch (subErr) {
-              logStream('WARN', `Notify failed on ${shortUuid(ch.uuid)}: ${formatBleError(subErr)}`);
             }
           }
-
-          if (props.write || props.writeWithoutResponse) {
-            state.writeCharacteristics.push(ch);
-          }
-        }
-      }
-
-      renderCharacteristicPills();
-    }
-
-    async function sendZwiftRideHandshake(silent = false) {
-      if (state.simMode) {
-        logStream('TX', 'Simulated RideOn handshake [52 69 64 65 4F 6E]');
-        if (!silent) showToast('Sent simulated RideOn handshake.', 'info');
-        return;
-      }
-
-      if (!state.connected || state.writeCharacteristics.length === 0) {
-        if (!silent) showToast('No writable characteristic available for handshake.', 'warn');
-        return;
-      }
-
-      const prioritized = [
-        ...state.writeCharacteristics.filter(c => c.uuid && c.uuid.toLowerCase() === ZWIFT_RIDE_RX_CHAR),
-        ...state.writeCharacteristics.filter(c => !c.uuid || c.uuid.toLowerCase() !== ZWIFT_RIDE_RX_CHAR)
-      ];
-
-      let sent = false;
-      for (const ch of prioritized) {
-        const props = ch.properties || {};
-        try {
-          if (props.writeWithoutResponse && typeof ch.writeValueWithoutResponse === 'function') {
-            await ch.writeValueWithoutResponse(RIDE_ON_HANDSHAKE);
-          } else if (typeof ch.writeValue === 'function') {
-            await ch.writeValue(RIDE_ON_HANDSHAKE);
-          } else {
-            continue;
-          }
-          sent = true;
-          logStream('TX', `Sent RideOn to ${shortUuid(ch.uuid)} -> 52 69 64 65 4F 6E`);
-          break;
         } catch (err) {
-          logStream('WARN', `Handshake write warning on ${shortUuid(ch.uuid)}: ${formatBleError(err)}`);
-        }
-      }
-
-      if (!silent) {
-        showToast(sent ? 'Sent RideOn handshake!' : 'Handshake not accepted by controller.', sent ? 'success' : 'warn');
-      }
-    }
-
-    function handleDisconnected() {
-      state.connected = false;
-      state.device = null;
-      state.server = null;
-      state.notifyCharacteristics = [];
-      state.writeCharacteristics = [];
-      updateConnectionUI(false);
-      renderCharacteristicPills();
-      logStream('SYS', 'Controller disconnected.');
-      showToast('Controller disconnected.', 'warn');
-    }
-
-    function updateConnectionUI(isConnected, name = '') {
-      const dot = document.getElementById('status-dot');
-      const nameEl = document.getElementById('device-name-display');
-      const metaEl = document.getElementById('device-meta-display');
-      const btn = document.getElementById('btn-ble-connect');
-      const btnLabel = document.getElementById('ble-connect-label');
-      const hsBtn = document.getElementById('btn-handshake');
-
-      if (isConnected) {
-        dot.className = 'w-3 h-3 rounded-full bg-emerald-400 animate-pulse';
-        nameEl.textContent = name;
-        metaEl.textContent = `${state.discoveredServices.length} Service(s) • ${state.notifyCharacteristics.length} Notify • ${state.writeCharacteristics.length} Write`;
-        btn.className = 'min-h-[44px] px-4 sm:px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-lg transition';
-        btnLabel.textContent = 'Disconnect Controller';
-        hsBtn.disabled = false;
-      } else if (state.simMode) {
-        dot.className = 'w-3 h-3 rounded-full bg-indigo-400 animate-pulse';
-        nameEl.textContent = 'Demo Simulator (Virtual Zwift Ride)';
-        metaEl.textContent = `Simulated Service ${shortUuid(ZWIFT_RIDE_SERVICE_PRIMARY)} • Keepalive 15 active`;
-        btn.className = 'min-h-[44px] px-4 sm:px-5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-lg transition';
-        btnLabel.textContent = 'Connect Zwift Ride / BLE Controller';
-        hsBtn.disabled = false;
-      } else {
-        dot.className = 'w-3 h-3 rounded-full bg-slate-600';
-        nameEl.textContent = 'No Controller Connected';
-        metaEl.textContent = 'Awaiting Web Bluetooth pairing or Demo Simulator';
-        btn.className = 'min-h-[44px] px-4 sm:px-5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-lg transition';
-        btnLabel.textContent = 'Connect Zwift Ride / BLE Controller';
-        hsBtn.disabled = true;
-      }
-    }
-
-    function renderCharacteristicPills() {
-      const container = document.getElementById('char-pill-list');
-      const countEl = document.getElementById('sub-count');
-      countEl.textContent = state.notifyCharacteristics.length;
-
-      if (state.simMode) {
-        countEl.textContent = '1';
-        container.innerHTML = `<span class="px-2 py-0.5 rounded bg-indigo-500/20 border border-indigo-500/40 text-indigo-300">NOTIFY ${ZWIFT_RIDE_TX_CHAR}</span>`;
-        return;
-      }
-
-      if (state.notifyCharacteristics.length === 0) {
-        container.innerHTML = '<span>Connect a controller to discover primary services &amp; characteristics automatically.</span>';
-        return;
-      }
-
-      container.innerHTML = state.notifyCharacteristics.map(ch => {
-        const isZwiftTx = ch.uuid.toLowerCase() === ZWIFT_RIDE_TX_CHAR;
-        return `<span class="px-2 py-0.5 rounded ${isZwiftTx ? 'bg-orange-500/20 border border-orange-500/40 text-orange-300' : 'bg-slate-900 border border-slate-700 text-slate-300'}">${shortUuid(ch.uuid)}</span>`;
-      }).join('');
-    }
-
-    function shortUuid(uuid) {
-      if (!uuid) return '&mdash;';
-      const u = uuid.toLowerCase();
-      if (u.endsWith('-0000-1000-8000-00805f9b34fb')) {
-        return '0x' + u.slice(4, 8).toUpperCase();
-      }
-      return u;
-    }
-
-    // ============================================================================
-    // 4. PACKET INGESTION, INSPECTOR & STREAM LOGGING
-    // ============================================================================
-    function onCharacteristicNotification(event) {
-      const charUuid = event.target.uuid.toLowerCase();
-      const dv = event.target.value;
-      if (!dv || dv.byteLength === 0) return;
-      const bytes = Array.from(new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength));
-      processIncomingPacket(charUuid, bytes);
-    }
-
-    function summarizeBytes(bytes) {
-      const uint32Val =
-        ((bytes[0] ?? 0) << 24) |
-        ((bytes[1] ?? 0) << 16) |
-        ((bytes[2] ?? 0) << 8) |
-        (bytes[3] ?? 0);
-      const uint32Hex = (uint32Val >>> 0).toString(16).padStart(8, '0').toUpperCase();
-
-      const nonZeroParts = [];
-      const bitmasks = [];
-      const changedByteIndices = [];
-
-      for (let i = 0; i < bytes.length; i++) {
-        const val = bytes[i] & 0xff;
-        if (val !== 0) {
-          changedByteIndices.push(i);
-          bitmasks.push({
-            byteIndex: i,
-            baselineByte: 0,
-            capturedByte: val,
-            xorMask: val
-          });
-          const bits = [];
-          for (let bit = 0; bit < 8; bit++) {
-            if ((val & (1 << bit)) !== 0) bits.push(bit);
+          // Fallback to simple byte mask if frame layout varies
+          if (bytes.length >= 5) {
+            activeLowMask = (bytes[1] | (bytes[2] << 8) | (bytes[3] << 16) | (bytes[4] << 24)) >>> 0;
           }
-          nonZeroParts.push(`B[${i}]=0x${val.toString(16).toUpperCase().padStart(2, '0')} (Bit ${bits.join(',')})`);
-        }
-      }
-
-      const hex = bytesToHex(bytes);
-      return {
-        hex,
-        uint32Hex,
-        changedByteIndices,
-        bitmasks,
-        summary: nonZeroParts.length > 0 ? nonZeroParts.join(' | ') : `Payload (${hex})`
-      };
-    }
-
-    function processIncomingPacket(charUuid, bytes) {
-      state.packetCount++;
-      document.getElementById('stream-counter').textContent = `${state.packetCount} pkts`;
-
-      const info = summarizeBytes(bytes);
-      const hex = info.hex;
-
-      // Ignore exact hex '15' (or any explicitly added exact hex rule)
-      if (isKeepaliveIgnored(hex)) {
-        state.lastCapturedHex = null;
-        logStream('IGNORED', `${shortUuid(charUuid)} | ${hex}`);
-        return;
-      }
-
-      state.lastActiveCharUuid = charUuid;
-      document.getElementById('active-tx-uuid').textContent = shortUuid(charUuid);
-      document.getElementById('last-pkt-time').textContent = new Date().toTimeString().split(' ')[0];
-      document.getElementById('inspector-hex').textContent = hex;
-      document.getElementById('inspector-bytes').textContent = `[${bytes.join(', ')}] • u32: 0x${info.uint32Hex}`;
-      document.getElementById('inspector-diff').textContent = info.summary;
-
-      let capturedNow = false;
-      if (state.isRecording) {
-        const now = Date.now();
-        const isFollowUpFrame =
-          state.lastCapturedSlotIdx === state.currentIndex &&
-          state.lastCapturedHex !== null &&
-          state.lastCapturedHex !== hex &&
-          (now - state.lastCapturedAt) <= 120;
-
-        if (state.lastCapturedHex !== hex || isFollowUpFrame) {
-          recordButtonCapture(charUuid, hex, bytes, info);
-          capturedNow = true;
-        }
-      }
-
-      logStream(capturedNow ? 'CAPTURED' : 'ACTIVE', `${shortUuid(charUuid)} | ${hex} | ${info.summary}`);
-
-      if (state.verifyMode) {
-        verifyIncomingPacket(charUuid, hex, bytes, info);
-      }
-    }
-
-    function logStream(tag, text) {
-      const box = document.getElementById('raw-packet-stream');
-      if (!box) return;
-      const now = new Date();
-      const ts = now.toTimeString().split(' ')[0] + '.' + String(now.getMilliseconds()).padStart(3, '0');
-      const colors = {
-        ACTIVE: 'text-sky-400',
-        CAPTURED: 'text-emerald-400',
-        TX: 'text-amber-400',
-        SUB: 'text-emerald-400',
-        ERR: 'text-rose-400',
-        WARN: 'text-amber-300',
-        SYS: 'text-purple-400',
-        IGNORED: 'text-slate-500'
-      };
-      const row = document.createElement('div');
-      row.className = tag === 'IGNORED' ? 'opacity-65' : '';
-      row.innerHTML = `<span class="text-slate-600">[${ts}]</span> <span class="font-bold ${colors[tag] || 'text-slate-300'}">[${tag}]</span> <span class="${tag === 'IGNORED' ? 'text-slate-500' : 'text-slate-200'}">${escapeHtml(text)}</span>`;
-      box.appendChild(row);
-      while (box.children.length > 90) box.removeChild(box.firstChild);
-      box.scrollTop = box.scrollHeight;
-    }
-
-    function clearPacketStream() {
-      state.packetCount = 0;
-      document.getElementById('stream-counter').textContent = '0 pkts';
-      document.getElementById('raw-packet-stream').innerHTML = '<div class="text-slate-500">[CLEARED] Waiting for incoming packets...</div>';
-    }
-
-    // ============================================================================
-    // 5. GUIDED SEQUENTIAL BUTTON CALIBRATION WIZARD
-    // ============================================================================
-    function toggleWizardRecording() {
-      if (state.isRecording) {
-        stopWizardRecording();
-        return;
-      }
-
-      if (!state.connected && !state.simMode) {
-        showToast('Connect your Zwift Ride / BLE Controller first (or enable Demo Simulator).', 'warn');
-        return;
-      }
-
-      if (state.currentIndex >= state.buttons.length) {
-        state.currentIndex = 0;
-      }
-
-      if (state.verifyMode) toggleVerifyMode();
-
-      state.isRecording = true;
-      state.lastCapturedSlotIdx = null;
-      state.lastCapturedHex = null;
-      state.lastCapturedAt = 0;
-      updateWizardPromptUI();
-    }
-
-    function stopWizardRecording() {
-      state.isRecording = false;
-      updateWizardPromptUI();
-    }
-
-    function selectWizardStep(index) {
-      state.currentIndex = Math.max(0, Math.min(state.buttons.length - 1, index));
-      state.lastCapturedSlotIdx = null;
-      state.lastCapturedHex = null;
-      if (!state.isRecording && (state.connected || state.simMode)) {
-        toggleWizardRecording();
-      } else {
-        updateWizardPromptUI();
-        renderButtonSequenceList();
-      }
-    }
-
-    function skipCurrentWizardStep() {
-      state.lastCapturedSlotIdx = null;
-      state.lastCapturedHex = null;
-      if (state.currentIndex < state.buttons.length - 1) {
-        state.currentIndex++;
-      } else {
-        stopWizardRecording();
-        showToast('Reached end of button sequence.', 'info');
-      }
-      updateWizardPromptUI();
-      renderButtonSequenceList();
-    }
-
-    function recordButtonCapture(charUuid, hex, bytes, info) {
-      const target = state.buttons[state.currentIndex];
-      if (!target) return;
-
-      target.capture = {
-        characteristicUuid: charUuid,
-        hex,
-        bytes: [...bytes],
-        changedByteIndices: info.changedByteIndices,
-        bitmasks: info.bitmasks,
-        uint32Hex: info.uint32Hex,
-        summary: info.summary,
-        recordedAt: new Date().toISOString()
-      };
-
-      state.lastCapturedSlotIdx = state.currentIndex;
-      state.lastCapturedHex = hex;
-      state.lastCapturedAt = Date.now();
-
-      showToast(`Captured "${target.label}" -> ${hex}`, 'success');
-      renderButtonSequenceList();
-      refreshExportOutput();
-
-      if (state.currentIndex < state.buttons.length - 1) {
-        state.currentIndex++;
-        updateWizardPromptUI();
-      } else {
-        stopWizardRecording();
-        showToast('All buttons in sequence recorded! Export your mapping below.', 'success');
-      }
-    }
-
-    function updateWizardPromptUI() {
-      const card = document.getElementById('active-prompt-card');
-      const badge = document.getElementById('prompt-step-badge');
-      const statusLbl = document.getElementById('prompt-status-label');
-      const targetName = document.getElementById('prompt-target-name');
-      const subtext = document.getElementById('prompt-subtext');
-      const startBtn = document.getElementById('btn-wizard-start');
-      const startLbl = document.getElementById('wizard-start-label');
-      const simBtn = document.getElementById('btn-sim-fire-button');
-
-      const total = state.buttons.length;
-      const mappedCount = state.buttons.filter(b => b.capture !== null).length;
-      const pct = total > 0 ? Math.round((mappedCount / total) * 100) : 0;
-
-      document.getElementById('wizard-progress-bar').style.width = `${pct}%`;
-      document.getElementById('wizard-progress-text').textContent = `${mappedCount} / ${total} Mapped`;
-
-      const currentBtn = state.buttons[state.currentIndex] || state.buttons[0];
-      badge.textContent = `${state.currentIndex + 1}/${total}`;
-      targetName.textContent = currentBtn ? currentBtn.label : 'Sequence Complete';
-
-      if (state.simMode && currentBtn) {
-        simBtn.classList.remove('hidden');
-      } else {
-        simBtn.classList.add('hidden');
-      }
-
-      if (state.isRecording && currentBtn) {
-        card.className = 'rounded-2xl border-2 border-orange-500 bg-orange-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 recording-pulse transition';
-        badge.className = 'w-11 h-11 rounded-xl bg-orange-600 font-mono font-extrabold text-base text-white flex items-center justify-center shrink-0';
-        statusLbl.textContent = 'Listening for Press';
-        statusLbl.className = 'text-[11px] font-mono font-bold uppercase tracking-wider text-orange-400';
-        subtext.textContent = `Press "${currentBtn.label}" now...`;
-        startBtn.className = 'min-h-[44px] px-4 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-lg transition';
-        startLbl.textContent = 'Pause Recording';
-      } else {
-        card.className = 'rounded-2xl border-2 border-slate-800 bg-slate-950 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition';
-        badge.className = 'w-11 h-11 rounded-xl bg-slate-800 font-mono font-extrabold text-base text-slate-300 flex items-center justify-center shrink-0';
-        statusLbl.textContent = mappedCount === total && total > 0 ? 'Sequence Complete' : 'Ready to Record';
-        statusLbl.className = 'text-[11px] font-mono uppercase tracking-wider text-slate-400';
-        subtext.textContent = 'Tap "Start Sequence" or tap any button row below to record/re-record.';
-        startBtn.className = 'min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-lg transition';
-        startLbl.textContent = mappedCount > 0 ? 'Resume Sequence' : 'Start Sequence';
-      }
-
-      renderButtonSequenceList();
-    }
-
-    function renderButtonSequenceList() {
-      const list = document.getElementById('button-sequence-list');
-      list.innerHTML = state.buttons.map((btn, idx) => {
-        const isActive = idx === state.currentIndex;
-        const hasCap = Boolean(btn.capture);
-
-        let rowClass = 'border-slate-800 bg-slate-950/70 hover:bg-slate-800/60';
-        if (isActive && state.isRecording) {
-          rowClass = 'border-orange-500 bg-orange-500/15';
-        } else if (isActive) {
-          rowClass = 'border-sky-500/60 bg-slate-900';
-        } else if (hasCap) {
-          rowClass = 'border-emerald-500/30 bg-emerald-950/15 hover:bg-emerald-950/30';
         }
 
-        return `
-          <div onclick="selectWizardStep(${idx})" class="cursor-pointer rounded-xl border p-3 flex items-center justify-between gap-3 transition ${rowClass}">
-            <div class="flex items-center gap-3 min-w-0">
-              <span class="w-7 h-7 rounded-lg font-mono text-xs font-bold flex items-center justify-center shrink-0 ${hasCap ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-slate-800 text-slate-400'}">
-                ${hasCap ? '&#10003;' : idx + 1}
-              </span>
-              <div class="min-w-0">
-                <div class="font-bold text-xs sm:text-sm text-white truncate">${escapeHtml(btn.label)}</div>
-                <div class="text-[11px] font-mono truncate ${hasCap ? 'text-emerald-300' : 'text-slate-500'}">
-                  ${hasCap ? `${btn.capture.hex} • ${btn.capture.summary}` : 'Not recorded yet'}
-                </div>
-              </div>
-            </div>
+        document.getElementById('decoded-mask-hex').textContent = `0x${activeLowMask.toString(16).toUpperCase().padStart(8, '0')}`;
 
-            <div class="flex items-center gap-1 shrink-0" onclick="event.stopPropagation()">
-              <button type="button" onclick="moveButtonRow(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-300 flex items-center justify-center" title="Move Up">
-                &uarr;
-              </button>
-              <button type="button" onclick="moveButtonRow(${idx}, 1)" ${idx === state.buttons.length - 1 ? 'disabled' : ''} class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-300 flex items-center justify-center" title="Move Down">
-                &darr;
-              </button>
-              <button type="button" onclick="clearSingleButton(${idx})" class="px-2.5 h-8 rounded-lg bg-slate-800 hover:bg-rose-950/70 text-[11px] font-mono text-slate-300 hover:text-rose-300" title="Clear / Re-record">
-                Re-rec
-              </button>
-            </div>
-          </div>
-        `;
-      }).join('');
-    }
-
-    function addCustomButtonRow(e) {
-      e.preventDefault();
-      const input = document.getElementById('custom-button-input');
-      const label = input.value.trim();
-      if (!label) return;
-      const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || `custom_${Date.now()}`;
-      state.buttons.push({
-        id: `${slug}_${state.buttons.length + 1}`,
-        label,
-        strataAction: 'custom',
-        capture: null
-      });
-      input.value = '';
-      updateWizardPromptUI();
-      refreshExportOutput();
-      showToast(`Added "${label}" to sequence.`, 'info');
-    }
-
-    function moveButtonRow(index, delta) {
-      const targetIdx = index + delta;
-      if (targetIdx < 0 || targetIdx >= state.buttons.length) return;
-      const item = state.buttons.splice(index, 1)[0];
-      state.buttons.splice(targetIdx, 0, item);
-      if (state.currentIndex === index) state.currentIndex = targetIdx;
-      renderButtonSequenceList();
-      refreshExportOutput();
-    }
-
-    function clearSingleButton(index) {
-      state.buttons[index].capture = null;
-      state.currentIndex = index;
-      state.lastCapturedSlotIdx = null;
-      state.lastCapturedHex = null;
-      if (!state.isRecording && (state.connected || state.simMode)) {
-        toggleWizardRecording();
-      } else {
-        updateWizardPromptUI();
-      }
-      refreshExportOutput();
-    }
-
-    function resetAllRecordedMappings() {
-      state.buttons.forEach(b => { b.capture = null; });
-      state.currentIndex = 0;
-      state.lastCapturedSlotIdx = null;
-      state.lastCapturedHex = null;
-      stopWizardRecording();
-      refreshExportOutput();
-      showToast('All recorded button captures cleared.', 'info');
-    }
-
-    // ============================================================================
-    // 6. LIVE VERIFICATION & DEMO SIMULATOR
-    // ============================================================================
-    function toggleVerifyMode() {
-      state.verifyMode = !state.verifyMode;
-      const btn = document.getElementById('btn-verify-mode');
-      const box = document.getElementById('verify-display-box');
-
-      if (state.verifyMode) {
-        if (state.isRecording) stopWizardRecording();
-        btn.textContent = 'Verification: ACTIVE';
-        btn.className = 'min-h-[38px] px-3.5 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow transition';
-        box.className = 'rounded-xl bg-emerald-950/25 border-2 border-emerald-500/60 p-4 text-center flex flex-col items-center justify-center min-h-[104px] transition';
-        document.getElementById('verify-recognized-name').textContent = 'Press any button on controller...';
-        document.getElementById('verify-recognized-name').className = 'text-lg sm:text-xl font-black text-emerald-300 mt-1';
-      } else {
-        btn.textContent = 'Test Mapped Buttons';
-        btn.className = 'min-h-[38px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-emerald-300 transition';
-        box.className = 'rounded-xl bg-slate-950 border border-slate-800 p-4 text-center flex flex-col items-center justify-center min-h-[104px] transition';
-        document.getElementById('verify-recognized-name').textContent = 'Waiting for input...';
-        document.getElementById('verify-recognized-name').className = 'text-xl sm:text-2xl font-black text-slate-400 mt-1';
-      }
-    }
-
-    function verifyIncomingPacket(charUuid, hex, bytes, info) {
-      const nameEl = document.getElementById('verify-recognized-name');
-      const detailEl = document.getElementById('verify-recognized-detail');
-
-      let matched = state.buttons.find(b => b.capture && b.capture.characteristicUuid === charUuid && b.capture.hex === hex);
-      if (!matched) {
-        matched = state.buttons.find(b => b.capture && b.capture.hex === hex);
-      }
-      if (!matched && info.bitmasks.length > 0) {
-        matched = state.buttons.find(b => {
-          if (!b.capture || !b.capture.bitmasks.length) return false;
-          const m = b.capture.bitmasks[0];
-          const incomingByte = bytes[m.byteIndex] ?? 0;
-          return ((incomingByte ^ m.baselineByte) & m.xorMask) === m.xorMask;
+        // Active-low logic: bit === 0 means button is PRESSED
+        const nextPressed = new Set();
+        CONTROLS.filter((c) => c.kind === 'button').forEach((btn) => {
+          const bitIsZero = ((activeLowMask >>> btn.bitIndex) & 1) === 0;
+          if (bitIsZero) {
+            nextPressed.add(btn.id);
+          }
         });
-      }
 
-      if (matched) {
-        nameEl.textContent = matched.label;
-        nameEl.className = 'text-xl sm:text-2xl font-black text-emerald-400 mt-1';
-        detailEl.textContent = `Matched ${matched.id} • ${hex}`;
+        applyTelemetryState(nextPressed, {
+          analog_left: clampPercent(leftAnalogRaw),
+          analog_right: clampPercent(rightAnalogRaw)
+        }, `0x23 [${hexStr}]`, startPerf, 'BLE');
       } else {
-        nameEl.textContent = 'Unmapped Packet';
-        nameEl.className = 'text-xl sm:text-2xl font-black text-amber-400 mt-1';
-        detailEl.textContent = `${shortUuid(charUuid)} • ${hex}`;
+        recordPacketMetric(startPerf);
+        appendLog('TELEMETRY', `0x${msgId.toString(16).toUpperCase()}`, 'bg-slate-800 text-slate-300', `Keepalive / status packet (${bytes.length}B)`, hexStr);
       }
     }
 
-    function toggleSimulatorMode() {
-      state.simMode = !state.simMode;
-      const btn = document.getElementById('btn-sim-toggle');
-      const lbl = document.getElementById('sim-toggle-label');
-
-      if (state.simMode) {
-        btn.className = 'min-h-[44px] px-3.5 rounded-xl bg-indigo-600/30 border-2 border-indigo-400 text-xs sm:text-sm font-bold text-indigo-200 flex items-center gap-2 transition';
-        lbl.textContent = 'Demo Simulator: ON';
-
-        state.simInterval = setInterval(() => {
-          processIncomingPacket(ZWIFT_RIDE_TX_CHAR, [0x15]);
-        }, 700);
-
-        logStream('SYS', "Demo Simulator enabled (emitting '15' keepalive frames).");
-      } else {
-        btn.className = 'min-h-[44px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs sm:text-sm font-semibold text-indigo-300 flex items-center gap-2 transition';
-        lbl.textContent = 'Demo Simulator: OFF';
-        if (state.simInterval) clearInterval(state.simInterval);
-        state.simInterval = null;
-      }
-
-      updateConnectionUI(state.connected, state.device?.name || '');
-      renderCharacteristicPills();
-      updateWizardPromptUI();
+    function clampPercent(val) {
+      return Math.max(-100, Math.min(100, Math.round(val)));
     }
 
-    function simulateCurrentTargetButtonPress() {
-      if (!state.simMode) return;
-      const bitPos = state.currentIndex % 24;
-      const b1 = bitPos < 8 ? (1 << bitPos) : 0;
-      const b2 = (bitPos >= 8 && bitPos < 16) ? (1 << (bitPos - 8)) : 0;
-      const b3 = (bitPos >= 16) ? (1 << (bitPos - 16)) : 0;
-      processIncomingPacket(ZWIFT_RIDE_TX_CHAR, [0x23, 0x08, b1, b2, b3, 0x00]);
-    }
+    // =========================================================================
+    // 6. TELEMETRY STATE DIFFING & MAPPING DISPATCH ENGINE
+    // =========================================================================
+    function applyTelemetryState(nextPressedSet, nextAnalogObj, sourceLabel, startPerf, transportTag) {
+      const prevPressed = state.activeButtons;
 
-    // ============================================================================
-    // 7. EXPORTABLE JSON & JS CONFIG GENERATOR FOR STRATAFTMS
-    // ============================================================================
-    function buildMappingPayload() {
-      const ignoredHex = Array.from(state.ignoredHexSet);
-      const byButtonId = {};
-      const bySignature = {};
-
-      state.buttons.forEach(btn => {
-        if (!btn.capture) return;
-        byButtonId[btn.id] = {
-          label: btn.label,
-          strataAction: btn.strataAction,
-          characteristicUuid: btn.capture.characteristicUuid,
-          hex: btn.capture.hex,
-          bytes: btn.capture.bytes,
-          changedByteIndices: btn.capture.changedByteIndices,
-          bitmasks: btn.capture.bitmasks
-        };
-        bySignature[btn.capture.hex] = {
-          id: btn.id,
-          label: btn.label,
-          strataAction: btn.strataAction
-        };
+      // Detect newly pressed buttons
+      nextPressedSet.forEach((ctrlId) => {
+        if (!prevPressed.has(ctrlId)) {
+          const ctrl = CONTROLS.find((c) => c.id === ctrlId);
+          appendLog('TELEMETRY', 'BTN DOWN', 'bg-zwift-orange/20 text-zwift-orange', `${ctrl ? ctrl.title : ctrlId} pressed`, sourceLabel);
+          dispatchMappedControl(ctrlId, { pressed: true, value: 100, rawSource: sourceLabel });
+        }
       });
 
-      return {
-        schema: 'strataftms-ble-controller-map-v1',
-        generatedAt: new Date().toISOString(),
-        deviceName: state.device?.name || (state.simMode ? 'Demo Simulator (Zwift Ride)' : 'Zwift Ride Controller'),
-        ble: {
-          primaryServiceUuid: ZWIFT_RIDE_SERVICE_PRIMARY,
-          legacyServiceUuid: ZWIFT_RIDE_SERVICE_LEGACY,
-          txNotifyCharacteristicUuid: state.lastActiveCharUuid || ZWIFT_RIDE_TX_CHAR,
-          rxWriteCharacteristicUuid: ZWIFT_RIDE_RX_CHAR,
-          handshakeHex: '52 69 64 65 4F 6E',
-          handshakeBytes: Array.from(RIDE_ON_HANDSHAKE)
-        },
-        keepaliveFilter: {
-          ignore15Enabled: state.ignore15Enabled,
-          ignoredHex
-        },
-        buttons: byButtonId,
-        lookupByHex: bySignature
-      };
-    }
-
-    function setExportTab(tab) {
-      state.exportTab = tab;
-      document.getElementById('tab-export-json').className = tab === 'json'
-        ? 'min-h-[38px] px-4 rounded-lg bg-orange-600 text-white font-mono text-xs font-bold transition'
-        : 'min-h-[38px] px-4 rounded-lg bg-slate-800 text-slate-300 hover:text-white font-mono text-xs font-bold transition';
-      document.getElementById('tab-export-js').className = tab === 'js'
-        ? 'min-h-[38px] px-4 rounded-lg bg-orange-600 text-white font-mono text-xs font-bold transition'
-        : 'min-h-[38px] px-4 rounded-lg bg-slate-800 text-slate-300 hover:text-white font-mono text-xs font-bold transition';
-      refreshExportOutput();
-    }
-
-    function refreshExportOutput() {
-      const payload = buildMappingPayload();
-      const textarea = document.getElementById('export-output-textarea');
-      if (state.exportTab === 'json') {
-        textarea.value = JSON.stringify(payload, null, 2);
-      } else {
-        textarea.value =
-`// Paste into StrataFTMS to decode your exact Zwift Ride / BLE Controller packets
-export const ZWIFT_RIDE_CONTROLLER_MAP = ${JSON.stringify(payload, null, 2)};
-
-export function matchControllerButton(charUuid, bytes) {
-  const hex = Array.from(bytes).map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
-  const ignored = ZWIFT_RIDE_CONTROLLER_MAP.keepaliveFilter?.ignoredHex || ['15'];
-  if (ignored.includes(hex)) return null;
-
-  if (ZWIFT_RIDE_CONTROLLER_MAP.lookupByHex[hex]) {
-    return ZWIFT_RIDE_CONTROLLER_MAP.lookupByHex[hex];
-  }
-
-  for (const [id, cfg] of Object.entries(ZWIFT_RIDE_CONTROLLER_MAP.buttons)) {
-    if (!cfg.bitmasks || cfg.bitmasks.length === 0) continue;
-    const m = cfg.bitmasks[0];
-    const currentByte = bytes[m.byteIndex] ?? 0;
-    if (((currentByte ^ m.baselineByte) & m.xorMask) === m.xorMask) {
-      return { id, label: cfg.label, strataAction: cfg.strataAction };
-    }
-  }
-  return null;
-}`;
-      }
-    }
-
-    async function copyExportOutput(format) {
-      setExportTab(format);
-      const textarea = document.getElementById('export-output-textarea');
-      textarea.select();
-      textarea.setSelectionRange(0, 999999);
-      try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          await navigator.clipboard.writeText(textarea.value);
-        } else {
-          document.execCommand('copy');
+      // Detect newly released buttons
+      prevPressed.forEach((ctrlId) => {
+        if (!nextPressedSet.has(ctrlId)) {
+          const ctrl = CONTROLS.find((c) => c.id === ctrlId);
+          appendLog('TELEMETRY', 'BTN UP', 'bg-slate-800 text-slate-400', `${ctrl ? ctrl.title : ctrlId} released`, sourceLabel);
+          dispatchMappedControl(ctrlId, { pressed: false, value: 0, rawSource: sourceLabel });
         }
-        showToast(`Copied ${format.toUpperCase()} mapping config!`, 'success');
-      } catch (_) {
-        document.execCommand('copy');
-        showToast(`Copied ${format.toUpperCase()} mapping config!`, 'success');
+      });
+
+      state.activeButtons = nextPressedSet;
+
+      // Update analog levers & threshold triggers
+      ['analog_left', 'analog_right'].forEach((axisId) => {
+        const val = clampPercent(nextAnalogObj[axisId] ?? 0);
+        const prevVal = state.analogValues[axisId];
+        state.analogValues[axisId] = val;
+
+        const mapping = state.mappings[axisId] || { deadzone: 10, threshold: 35 };
+        const mag = Math.abs(val);
+        const effectiveMag = mag <= mapping.deadzone ? 0 : mag;
+        const crossedThreshold = effectiveMag >= mapping.threshold;
+        const wasTriggered = state.analogTriggeredState[axisId];
+
+        if (crossedThreshold && !wasTriggered) {
+          state.analogTriggeredState[axisId] = true;
+          dispatchMappedControl(axisId, { pressed: true, value: val, rawSource: sourceLabel });
+        } else if (!crossedThreshold && wasTriggered) {
+          state.analogTriggeredState[axisId] = false;
+          dispatchMappedControl(axisId, { pressed: false, value: val, rawSource: sourceLabel });
+        } else if (crossedThreshold && Math.abs(val - prevVal) >= 15) {
+          // Stream continuous analog updates when threshold is exceeded
+          dispatchMappedControl(axisId, { pressed: true, value: val, rawSource: sourceLabel, continuous: true });
+        }
+      });
+
+      renderControllerVisuals();
+      recordPacketMetric(startPerf);
+    }
+
+    /**
+     * Builds a normalized payload and dispatches it to the configured output target.
+     */
+    function dispatchMappedControl(controlId, inputMeta) {
+      const ctrl = CONTROLS.find((c) => c.id === controlId);
+      const map = state.mappings[controlId];
+      if (!ctrl || !map || !map.enabled) return;
+
+      const payload = {
+        source: 'zwift-ride-controller-mapper',
+        timestamp: new Date().toISOString(),
+        controlId,
+        controlTitle: ctrl.title,
+        pod: ctrl.pod,
+        action: map.action || controlId,
+        pressed: Boolean(inputMeta.pressed),
+        value: inputMeta.value ?? (inputMeta.pressed ? 100 : 0),
+        keyCode: map.keyCode || null,
+        extra: map.customPayload || null
+      };
+
+      switch (map.mode) {
+        case 'keyboard': {
+          emitKeyboardEvent(map.keyCode || 'Space', Boolean(inputMeta.pressed));
+          appendLog(
+            'MAPPED',
+            'KEY',
+            'bg-amber-500/20 text-amber-300',
+            `${payload.action} → ${map.keyCode} (${payload.pressed ? 'DOWN' : 'UP'})`,
+            JSON.stringify(payload)
+          );
+          break;
+        }
+        case 'broadcast': {
+          emitBroadcastEvent(payload);
+          appendLog(
+            'MAPPED',
+            'BROADCAST',
+            'bg-emerald-500/20 text-emerald-300',
+            `${payload.action} → Channel "${state.broadcastChannelName}"`,
+            JSON.stringify(payload)
+          );
+          break;
+        }
+        case 'websocket': {
+          const sent = emitWebSocketEvent(payload);
+          appendLog(
+            'MAPPED',
+            'WS',
+            sent ? 'bg-sky-500/20 text-sky-300' : 'bg-rose-500/20 text-rose-300',
+            sent ? `${payload.action} → WS (${payload.value})` : `${payload.action} → WS offline`,
+            JSON.stringify(payload)
+          );
+          break;
+        }
+        case 'webhook': {
+          emitWebhookEvent(map.webhookUrl, payload);
+          appendLog(
+            'MAPPED',
+            'WEBHOOK',
+            'bg-purple-500/20 text-purple-300',
+            `${payload.action} → ${map.webhookUrl || 'local://event'}`,
+            JSON.stringify(payload)
+          );
+          break;
+        }
+        default:
+          break;
       }
     }
 
-    function downloadMappingJson() {
-      const payload = buildMappingPayload();
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'mapping.json';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showToast('Downloaded mapping.json!', 'success');
+    function emitKeyboardEvent(code, isDown) {
+      try {
+        const keyChar = code.startsWith('Key')
+          ? code.slice(3).toLowerCase()
+          : code === 'Space'
+          ? ' '
+          : code;
+
+        const evt = new KeyboardEvent(isDown ? 'keydown' : 'keyup', {
+          code,
+          key: keyChar,
+          bubbles: true,
+          cancelable: true
+        });
+        window.dispatchEvent(evt);
+        document.dispatchEvent(evt);
+      } catch (err) {
+        // Ignore synthetic event errors in restricted contexts
+      }
     }
+
+    function ensureBroadcastChannel() {
+      if (!('BroadcastChannel' in window)) return null;
+      if (state.broadcastChannel) {
+        state.broadcastChannel.close();
+      }
+      state.broadcastChannel = new BroadcastChannel(state.broadcastChannelName);
+      return state.broadcastChannel;
+    }
+
+    function emitBroadcastEvent(payload) {
+      try {
+        const ch = state.broadcastChannel || ensureBroadcastChannel();
+        if (ch) {
+          ch.postMessage(payload);
+        }
+      } catch (err) {
+        appendLog('BLE', 'ERR', 'bg-rose-500/20 text-rose-300', `BroadcastChannel error: ${err.message}`);
+      }
+    }
+
+    function emitWebSocketEvent(payload) {
+      if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
+        return false;
+      }
+      try {
+        state.ws.send(JSON.stringify(payload));
+        return true;
+      } catch (err) {
+        return false;
+      }
+    }
+
+    function emitWebhookEvent(url, payload) {
+      // Dispatch a custom DOM event so other in-page listeners can also observe it
+      window.dispatchEvent(new CustomEvent('zwift-ride-mapped-event', { detail: payload }));
+      if (!url || !url.startsWith('http')) return;
+
+      fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        mode: 'cors'
+      }).catch(() => {
+        // Silently ignore network errors when target endpoint isn't running
+      });
+    }
+
+    // =========================================================================
+    // 7. WEB BLUETOOTH CONNECTION & "RideOn" HANDSHAKE
+    // =========================================================================
+    function updateBleSupportBadge() {
+      const dot = document.getElementById('ble-support-dot');
+      const text = document.getElementById('ble-support-text');
+      const btn = document.getElementById('btn-ble-connect');
+
+      if ('bluetooth' in navigator) {
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        text.textContent = 'Web Bluetooth Ready';
+        btn.disabled = false;
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-amber-400';
+        text.textContent = 'No Web Bluetooth (Use Simulator)';
+        btn.disabled = true;
+      }
+    }
+
+    function setConnectionStatus(label, colorClass) {
+      const dot = document.getElementById('conn-state-dot');
+      const labelEl = document.getElementById('conn-state-label');
+      dot.className = `w-2.5 h-2.5 rounded-full ${colorClass}`;
+      labelEl.textContent = label;
+    }
+
+    async function connectZwiftRideBle() {
+      if (!('bluetooth' in navigator)) {
+        showToast('Web Bluetooth is not supported in this browser. Use Simulate Controller.', 'warn');
+        return;
+      }
+
+      try {
+        setConnectionStatus('SCANNING', 'bg-amber-400 animate-pulse');
+        appendLog('BLE', 'SCAN', 'bg-sky-500/20 text-sky-300', `Requesting BLE device with service ${ZWIFT_BLE_CONFIG.serviceUuid}...`);
+
+        const device = await navigator.bluetooth.requestDevice({
+          filters: [
+            { services: [ZWIFT_BLE_CONFIG.serviceUuid] },
+            { namePrefix: 'Zwift' }
+          ],
+          optionalServices: [
+            ZWIFT_BLE_CONFIG.serviceUuid,
+            ZWIFT_BLE_CONFIG.fallbackServiceUuid,
+            '0000180f-0000-1000-8000-00805f9b34fb', // Battery Service
+            '0000180a-0000-1000-8000-00805f9b34fb'  // Device Information
+          ]
+        });
+
+        state.ble.device = device;
+        document.getElementById('device-info-pill').textContent = `Device: ${device.name || 'Zwift Ride'}`;
+
+        device.addEventListener('gattserverdisconnected', () => {
+          state.ble.connected = false;
+          state.ble.handshakeComplete = false;
+          document.getElementById('handshake-status-text').textContent = 'Disconnected';
+          document.getElementById('ble-btn-label').textContent = 'Connect Zwift Ride';
+          setConnectionStatus('DISCONNECTED', 'bg-slate-500');
+          appendLog('BLE', 'DISC', 'bg-rose-500/20 text-rose-300', `Disconnected from ${device.name || 'Zwift Ride'}`);
+          showToast('Zwift Ride controller disconnected.', 'warn');
+        });
+
+        setConnectionStatus('CONNECTING', 'bg-sky-400 animate-pulse');
+        const server = await device.gatt.connect();
+        state.ble.server = server;
+
+        // Resolve primary Zwift service (with fallback diagnostic service check)
+        let service;
+        try {
+          service = await server.getPrimaryService(ZWIFT_BLE_CONFIG.serviceUuid);
+        } catch (err) {
+          appendLog('BLE', 'FALLBACK', 'bg-amber-500/20 text-amber-300', 'Primary FC82 service not found, trying fallback service...');
+          service = await server.getPrimaryService(ZWIFT_BLE_CONFIG.fallbackServiceUuid);
+        }
+
+        // Resolve characteristics 0002 (notify), 0003 (write), 0004 (indicate/read)
+        const notifyChar = await service.getCharacteristic(ZWIFT_BLE_CONFIG.notifyCharUuid).catch(() => null);
+        const writeChar = await service.getCharacteristic(ZWIFT_BLE_CONFIG.writeCharUuid).catch(() => null);
+        const indicateChar = await service.getCharacteristic(ZWIFT_BLE_CONFIG.indicateCharUuid).catch(() => null);
+
+        state.ble.notifyChar = notifyChar;
+        state.ble.writeChar = writeChar;
+        state.ble.indicateChar = indicateChar;
+
+        if (notifyChar) {
+          await notifyChar.startNotifications();
+          notifyChar.addEventListener('characteristicvaluechanged', (event) => {
+            decodeZwiftPacket(event.target.value);
+          });
+        }
+
+        if (indicateChar) {
+          await indicateChar.startNotifications().catch(() => {});
+          indicateChar.addEventListener('characteristicvaluechanged', (event) => {
+            const bytes = new Uint8Array(event.target.value.buffer);
+            const ascii = new TextDecoder().decode(bytes);
+            appendLog('BLE', 'IND', 'bg-emerald-500/20 text-emerald-300', `Indication received: "${ascii}"`, bytesToHex(bytes));
+          });
+        }
+
+        // Perform "RideOn" handshake
+        setConnectionStatus('HANDSHAKE', 'bg-zwift-orange animate-pulse');
+        const handshakeBytes = new TextEncoder().encode(ZWIFT_BLE_CONFIG.handshakeAscii);
+
+        if (writeChar) {
+          if (writeChar.properties.writeWithoutResponse) {
+            await writeChar.writeValueWithoutResponse(handshakeBytes);
+          } else {
+            await writeChar.writeValue(handshakeBytes);
+          }
+          state.ble.handshakeComplete = true;
+          document.getElementById('handshake-status-text').textContent = 'Sent "RideOn"';
+          appendLog('BLE', 'HANDSHAKE', 'bg-emerald-500/20 text-emerald-300', 'Wrote "RideOn" handshake to 0003 characteristic');
+        } else {
+          document.getElementById('handshake-status-text').textContent = 'Write char N/A';
+          appendLog('BLE', 'WARN', 'bg-amber-500/20 text-amber-300', 'Characteristic 0003 not exposed; listening on notify stream');
+        }
+
+        state.ble.connected = true;
+        setConnectionStatus('CONNECTED (BLE)', 'bg-emerald-400');
+        document.getElementById('ble-btn-label').textContent = 'Disconnect';
+        showToast(`Connected to ${device.name || 'Zwift Ride'}!`, 'success');
+      } catch (err) {
+        setConnectionStatus('DISCONNECTED', 'bg-slate-500');
+        appendLog('BLE', 'ERROR', 'bg-rose-500/20 text-rose-300', `BLE connection failed: ${err.message}`);
+        showToast(`BLE connection error: ${err.message}`, 'error');
+      }
+    }
+
+    async function disconnectZwiftRideBle() {
+      try {
+        if (state.ble.device && state.ble.device.gatt && state.ble.device.gatt.connected) {
+          state.ble.device.gatt.disconnect();
+        }
+      } catch (err) {
+        // Ignore disconnect error
+      }
+      state.ble.connected = false;
+      state.ble.handshakeComplete = false;
+      setConnectionStatus('DISCONNECTED', 'bg-slate-500');
+      document.getElementById('ble-btn-label').textContent = 'Connect Zwift Ride';
+    }
+
+    // =========================================================================
+    // 8. SIMULATOR ENGINE (VIRTUAL CONTROLLER)
+    // =========================================================================
+    function toggleSimulator() {
+      state.simEnabled = !state.simEnabled;
+      const panel = document.getElementById('simulator-panel');
+      const label = document.getElementById('sim-btn-label');
+
+      if (state.simEnabled) {
+        panel.classList.remove('hidden');
+        label.textContent = 'Simulator Active';
+        if (!state.ble.connected) {
+          setConnectionStatus('SIMULATED', 'bg-zwift-orange');
+        }
+        appendLog('BLE', 'SIM', 'bg-zwift-orange/20 text-zwift-orange', 'Virtual Zwift Ride simulator enabled');
+        showToast('Virtual controller simulator enabled.', 'info');
+      } else {
+        panel.classList.add('hidden');
+        label.textContent = 'Simulate Controller';
+        resetSimulatedInputs();
+        if (!state.ble.connected) {
+          setConnectionStatus('DISCONNECTED', 'bg-slate-500');
+        }
+        appendLog('BLE', 'SIM', 'bg-slate-800 text-slate-400', 'Virtual Zwift Ride simulator disabled');
+      }
+    }
+
+    function resetSimulatedInputs() {
+      document.getElementById('sim-left-analog').value = 0;
+      document.getElementById('sim-right-analog').value = 0;
+      document.getElementById('sim-left-analog-readout').textContent = '0%';
+      document.getElementById('sim-right-analog-readout').textContent = '0%';
+      emitSimulatedFrame(new Set(), { analog_left: 0, analog_right: 0 });
+    }
+
+    /**
+     * Builds a realistic synthetic 0x23 packet from simulated button & analog inputs,
+     * runs it through decodeZwiftPacket so raw hex & active-low bitmask logic are exercised!
+     */
+    function emitSimulatedFrame(pressedSet, analogObj) {
+      const startPerf = performance.now();
+      // Compute active-low 32-bit mask: 0 = pressed, 1 = released
+      let mask = 0xffffffff >>> 0;
+      CONTROLS.filter((c) => c.kind === 'button').forEach((btn) => {
+        if (pressedSet.has(btn.id)) {
+          mask &= ~(1 << btn.bitIndex) >>> 0;
+        }
+      });
+
+      // Synthesize a 0x23 packet with mask bytes for raw hex inspection
+      const b0 = ZWIFT_BLE_CONFIG.msgKeypadStatus;
+      const m0 = mask & 0xff;
+      const m1 = (mask >>> 8) & 0xff;
+      const m2 = (mask >>> 16) & 0xff;
+      const m3 = (mask >>> 24) & 0xff;
+      const aL = (clampPercent(analogObj.analog_left) + 128) & 0xff;
+      const aR = (clampPercent(analogObj.analog_right) + 128) & 0xff;
+
+      const syntheticBytes = new Uint8Array([b0, m0, m1, m2, m3, aL, aR]);
+      document.getElementById('raw-hex-display').textContent = bytesToHex(syntheticBytes);
+      document.getElementById('last-msg-type').textContent = 'CMD: 0x23 (SIM)';
+      document.getElementById('decoded-mask-hex').textContent = `0x${(mask >>> 0).toString(16).toUpperCase().padStart(8, '0')}`;
+
+      applyTelemetryState(pressedSet, analogObj, 'SIM-0x23', startPerf, 'SIM');
+    }
+
+    function buildSimulatorQuickButtons() {
+      const wrap = document.getElementById('sim-quick-buttons');
+      wrap.innerHTML = '';
+      CONTROLS.filter((c) => c.kind === 'button').forEach((btn) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.simBtn = btn.id;
+        b.className = 'px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-mono font-semibold text-slate-200 cursor-pointer select-none transition';
+        b.textContent = btn.id.replace('_', ' ').toUpperCase();
+
+        const pressFn = (e) => {
+          e.preventDefault();
+          const next = new Set(state.activeButtons);
+          next.add(btn.id);
+          emitSimulatedFrame(next, state.analogValues);
+        };
+        const releaseFn = (e) => {
+          e.preventDefault();
+          const next = new Set(state.activeButtons);
+          next.delete(btn.id);
+          emitSimulatedFrame(next, state.analogValues);
+        };
+
+        b.addEventListener('mousedown', pressFn);
+        b.addEventListener('mouseup', releaseFn);
+        b.addEventListener('mouseleave', releaseFn);
+        b.addEventListener('touchstart', pressFn, { passive: false });
+        b.addEventListener('touchend', releaseFn, { passive: false });
+
+        wrap.appendChild(b);
+      });
+    }
+
+    // =========================================================================
+    // 9. VISUAL CONTROLLER & MAPPER EDITOR RENDERING
+    // =========================================================================
+    function renderControllerVisuals() {
+      // Highlight active & selected controls on the handlebar pods
+      document.querySelectorAll('.ctrl-btn[data-control-id]').forEach((el) => {
+        const id = el.dataset.controlId;
+        const isPressed = state.activeButtons.has(id);
+        const isSelected = state.selectedControlId === id;
+
+        el.classList.remove('active-control-glow', 'ring-2', 'ring-sky-400', 'bg-zwift-orange', 'text-white', 'border-zwift-orange');
+
+        if (isPressed) {
+          el.classList.add('bg-zwift-orange', 'text-white', 'border-zwift-orange', 'active-control-glow');
+        }
+        if (isSelected) {
+          el.classList.add('ring-2', 'ring-sky-400');
+        }
+      });
+
+      // Highlight active simulator quick buttons
+      document.querySelectorAll('[data-sim-btn]').forEach((el) => {
+        const id = el.dataset.simBtn;
+        if (state.activeButtons.has(id)) {
+          el.classList.add('bg-zwift-orange', 'text-white', 'border-zwift-orange');
+        } else {
+          el.classList.remove('bg-zwift-orange', 'text-white', 'border-zwift-orange');
+        }
+      });
+
+      // Update Left & Right analog lever meters
+      ['analog_left', 'analog_right'].forEach((axisId) => {
+        const val = state.analogValues[axisId] || 0;
+        const valEl = document.getElementById(`meter-${axisId}-val`);
+        const barEl = document.getElementById(`meter-${axisId}-bar`);
+        if (valEl) valEl.textContent = `${val > 0 ? '+' : ''}${val}% (${val})`;
+        if (barEl) {
+          const halfPct = Math.min(50, Math.abs(val) / 2);
+          barEl.style.width = `${halfPct}%`;
+          barEl.style.marginLeft = val >= 0 ? '50%' : `${50 - halfPct}%`;
+        }
+      });
+    }
+
+    function selectControl(controlId) {
+      state.selectedControlId = controlId;
+      renderControllerVisuals();
+      loadEditorForSelectedControl();
+    }
+
+    function loadEditorForSelectedControl() {
+      const ctrl = CONTROLS.find((c) => c.id === state.selectedControlId) || CONTROLS[0];
+      const map = state.mappings[ctrl.id] || {
+        enabled: true,
+        action: ctrl.id,
+        mode: 'keyboard',
+        keyCode: 'Space',
+        deadzone: 10,
+        threshold: 35,
+        webhookUrl: '',
+        customPayload: ''
+      };
+
+      document.getElementById('editor-ctrl-id').textContent = ctrl.id;
+      document.getElementById('editor-ctrl-title').textContent = ctrl.title;
+      document.getElementById('editor-ctrl-meta').textContent =
+        ctrl.kind === 'button'
+          ? `Type: Digital Button • Bit Index: ${ctrl.bitIndex} (Active-Low: 0 = Pressed)`
+          : `Type: Analog Lever • Axis Index: ${ctrl.axisIndex} (-100% to +100%)`;
+
+      document.getElementById('map-action-label').value = map.action || '';
+      document.getElementById('map-target-mode').value = map.mode || 'keyboard';
+      document.getElementById('map-key-code').value = map.keyCode || '';
+      document.getElementById('map-webhook-url').value = map.webhookUrl || '';
+      document.getElementById('map-deadzone').value = map.deadzone ?? 10;
+      document.getElementById('map-deadzone-val').textContent = `${map.deadzone ?? 10}%`;
+      document.getElementById('map-threshold').value = map.threshold ?? 35;
+      document.getElementById('map-threshold-val').textContent = `${map.threshold ?? 35}%`;
+      document.getElementById('map-enabled').checked = Boolean(map.enabled);
+      document.getElementById('map-custom-payload').value = map.customPayload || '';
+
+      updateModeConfigVisibility(map.mode || 'keyboard');
+    }
+
+    function updateModeConfigVisibility(mode) {
+      const kbBox = document.getElementById('config-keyboard-box');
+      const whBox = document.getElementById('config-webhook-box');
+      kbBox.classList.toggle('hidden', mode !== 'keyboard');
+      whBox.classList.toggle('hidden', mode !== 'webhook');
+    }
+
+    function syncEditorToMapping() {
+      const ctrlId = state.selectedControlId;
+      const mode = document.getElementById('map-target-mode').value;
+      const deadzone = Number(document.getElementById('map-deadzone').value);
+      const threshold = Number(document.getElementById('map-threshold').value);
+
+      document.getElementById('map-deadzone-val').textContent = `${deadzone}%`;
+      document.getElementById('map-threshold-val').textContent = `${threshold}%`;
+      updateModeConfigVisibility(mode);
+
+      state.mappings[ctrlId] = {
+        enabled: document.getElementById('map-enabled').checked,
+        action: document.getElementById('map-action-label').value.trim() || ctrlId,
+        mode,
+        keyCode: document.getElementById('map-key-code').value.trim() || 'Space',
+        deadzone,
+        threshold,
+        webhookUrl: document.getElementById('map-webhook-url').value.trim(),
+        customPayload: document.getElementById('map-custom-payload').value.trim()
+      };
+
+      persistProfileToStorage();
+    }
+
+    function persistProfileToStorage() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          mappings: state.mappings,
+          broadcastChannelName: state.broadcastChannelName,
+          wsUrl: document.getElementById('ws-bridge-url').value
+        }));
+      } catch (err) {
+        // Ignore storage quota errors
+      }
+    }
+
+    function loadProfileFromStorage() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.mappings) {
+          state.mappings = { ...state.mappings, ...parsed.mappings };
+        }
+        if (parsed && parsed.broadcastChannelName) {
+          state.broadcastChannelName = parsed.broadcastChannelName;
+          document.getElementById('broadcast-channel-name').value = parsed.broadcastChannelName;
+        }
+        if (parsed && parsed.wsUrl) {
+          document.getElementById('ws-bridge-url').value = parsed.wsUrl;
+        }
+      } catch (err) {
+        // Ignore malformed storage
+      }
+    }
+
+    // =========================================================================
+    // 10. WEBSOCKET BRIDGE & COMPANION SCRIPT SNIPPETS
+    // =========================================================================
+    const SNIPPETS = {
+      node: `// Node.js WebSocket Companion Bridge (npm install ws robotjs)
+import { WebSocketServer } from 'ws';
+
+const wss = new WebSocketServer({ port: 8765 });
+console.log('Zwift Ride Bridge listening on ws://localhost:8765');
+
+wss.on('connection', (socket) => {
+  console.log('Mapper connected!');
+  socket.on('message', (raw) => {
+    const evt = JSON.parse(raw.toString());
+    console.log('[ZwiftRide]', evt.action, 'pressed=', evt.pressed, 'val=', evt.value);
+
+    // Example: drive another desktop app, OSC, MIDI, or key injector
+    if (evt.action === 'shift_up' && evt.pressed) {
+      // robot.keyTap('up');
+    } else if (evt.action === 'shift_down' && evt.pressed) {
+      // robot.keyTap('down');
+    }
+  });
+});`,
+      python: `# Python WebSocket Companion Bridge (pip install websockets pynput)
+import asyncio, json, websockets
+
+async def handle_client(websocket):
+    print("Zwift Ride Mapper connected on ws://localhost:8765")
+    async for message in websocket:
+        evt = json.loads(message)
+        print(f"[ZwiftRide] action={evt.get('action')} pressed={evt.get('pressed')} val={evt.get('value')}")
+        # Forward evt to OSC, MIDI, game/training client, or OS input injector
+
+async def main():
+    async with websockets.serve(handle_client, "localhost", 8765):
+        await asyncio.Future()
+
+if __name__ == "__main__":
+    asyncio.run(main())`
+    };
+
+    function renderBridgeSnippet() {
+      const pre = document.getElementById('bridge-code-snippet');
+      const nodeTab = document.getElementById('tab-snippet-node');
+      const pyTab = document.getElementById('tab-snippet-python');
+
+      if (state.activeSnippetTab === 'node') {
+        pre.textContent = SNIPPETS.node;
+        nodeTab.className = 'px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold bg-zwift-orange text-white cursor-pointer';
+        pyTab.className = 'px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold text-slate-400 hover:text-white cursor-pointer';
+      } else {
+        pre.textContent = SNIPPETS.python;
+        pyTab.className = 'px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold bg-zwift-orange text-white cursor-pointer';
+        nodeTab.className = 'px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold text-slate-400 hover:text-white cursor-pointer';
+      }
+    }
+
+    function toggleWebSocketBridge() {
+      const url = document.getElementById('ws-bridge-url').value.trim();
+      const dot = document.getElementById('ws-status-dot');
+      const label = document.getElementById('ws-status-label');
+      const btn = document.getElementById('btn-ws-toggle');
+
+      if (state.ws && (state.ws.readyState === WebSocket.OPEN || state.ws.readyState === WebSocket.CONNECTING)) {
+        state.ws.close();
+        state.ws = null;
+        state.wsConnected = false;
+        dot.className = 'w-2 h-2 rounded-full bg-slate-500';
+        label.textContent = 'DISCONNECTED';
+        btn.textContent = 'Connect';
+        return;
+      }
+
+      try {
+        const ws = new WebSocket(url);
+        state.ws = ws;
+        dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+        label.textContent = 'CONNECTING...';
+
+        ws.onopen = () => {
+          state.wsConnected = true;
+          dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+          label.textContent = 'CONNECTED';
+          btn.textContent = 'Disconnect';
+          persistProfileToStorage();
+          appendLog('BLE', 'WS', 'bg-sky-500/20 text-sky-300', `Connected outbound WebSocket to ${url}`);
+          showToast(`Connected to WebSocket bridge (${url})`, 'success');
+        };
+
+        ws.onclose = () => {
+          state.wsConnected = false;
+          dot.className = 'w-2 h-2 rounded-full bg-slate-500';
+          label.textContent = 'DISCONNECTED';
+          btn.textContent = 'Connect';
+        };
+
+        ws.onerror = () => {
+          dot.className = 'w-2 h-2 rounded-full bg-rose-500';
+          label.textContent = 'ERROR';
+          showToast(`Could not connect to ${url}. Ensure local bridge is running.`, 'warn');
+        };
+      } catch (err) {
+        showToast(`Invalid WebSocket URL: ${err.message}`, 'error');
+      }
+    }
+
+    function copyTextToClipboard(text, successMsg) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast(successMsg || 'Copied to clipboard!', 'success');
+      } catch (err) {
+        showToast('Copy failed; select text manually.', 'warn');
+      }
+      document.body.removeChild(ta);
+    }
+
+    // =========================================================================
+    // 11. EVENT LISTENERS & INITIALIZATION
+    // =========================================================================
+    function bindEvents() {
+      // BLE connect / disconnect
+      document.getElementById('btn-ble-connect').addEventListener('click', () => {
+        if (state.ble.connected) {
+          disconnectZwiftRideBle();
+        } else {
+          connectZwiftRideBle();
+        }
+      });
+
+      // Simulator toggle & controls
+      document.getElementById('btn-toggle-sim').addEventListener('click', toggleSimulator);
+      document.getElementById('sim-reset-all').addEventListener('click', resetSimulatedInputs);
+
+      document.getElementById('sim-left-analog').addEventListener('input', (e) => {
+        const v = Number(e.target.value);
+        document.getElementById('sim-left-analog-readout').textContent = `${v > 0 ? '+' : ''}${v}%`;
+        emitSimulatedFrame(state.activeButtons, { ...state.analogValues, analog_left: v });
+      });
+
+      document.getElementById('sim-right-analog').addEventListener('input', (e) => {
+        const v = Number(e.target.value);
+        document.getElementById('sim-right-analog-readout').textContent = `${v > 0 ? '+' : ''}${v}%`;
+        emitSimulatedFrame(state.activeButtons, { ...state.analogValues, analog_right: v });
+      });
+
+      document.getElementById('sim-preset-shift').addEventListener('click', () => {
+        if (!state.simEnabled) toggleSimulator();
+        const downSet = new Set(state.activeButtons);
+        downSet.add('right_up');
+        emitSimulatedFrame(downSet, state.analogValues);
+        setTimeout(() => {
+          const upSet = new Set(state.activeButtons);
+          upSet.delete('right_up');
+          emitSimulatedFrame(upSet, state.analogValues);
+        }, 180);
+      });
+
+      document.getElementById('sim-preset-steer').addEventListener('click', () => {
+        if (!state.simEnabled) toggleSimulator();
+        document.getElementById('sim-left-analog').value = -75;
+        document.getElementById('sim-left-analog-readout').textContent = '-75%';
+        emitSimulatedFrame(state.activeButtons, { ...state.analogValues, analog_left: -75 });
+      });
+
+      // Handlebar control clicks
+      document.querySelectorAll('.ctrl-btn[data-control-id]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          selectControl(btn.dataset.controlId);
+        });
+      });
+
+      // Mapper editor inputs
+      ['map-action-label', 'map-target-mode', 'map-key-code', 'map-webhook-url', 'map-deadzone', 'map-threshold', 'map-enabled', 'map-custom-payload'].forEach((id) => {
+        document.getElementById(id).addEventListener('input', syncEditorToMapping);
+        document.getElementById(id).addEventListener('change', syncEditorToMapping);
+      });
+
+      // Press Key capture helper
+      document.getElementById('btn-capture-key').addEventListener('click', () => {
+        state.capturingKey = true;
+        document.getElementById('btn-capture-key').textContent = 'Waiting...';
+        showToast('Press any keyboard key to capture its code...', 'info');
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (!state.capturingKey) return;
+        e.preventDefault();
+        state.capturingKey = false;
+        document.getElementById('btn-capture-key').textContent = 'Press Key';
+        document.getElementById('map-key-code').value = e.code;
+        syncEditorToMapping();
+        showToast(`Captured key code: ${e.code}`, 'success');
+      });
+
+      // Test dispatch button
+      document.getElementById('btn-test-dispatch').addEventListener('click', () => {
+        syncEditorToMapping();
+        dispatchMappedControl(state.selectedControlId, { pressed: true, value: 100, rawSource: 'MANUAL-TEST' });
+      });
+
+      // Presets, Save, Reset, Export, Import
+      document.getElementById('profile-preset-select').addEventListener('change', (e) => {
+        const preset = PRESET_PROFILES[e.target.value];
+        if (!preset) return;
+        state.mappings = JSON.parse(JSON.stringify(preset.mappings));
+        persistProfileToStorage();
+        loadEditorForSelectedControl();
+        showToast(`Loaded preset: ${preset.name}`, 'success');
+      });
+
+      document.getElementById('btn-save-profile').addEventListener('click', () => {
+        syncEditorToMapping();
+        persistProfileToStorage();
+        showToast('Mapping profile saved locally.', 'success');
+      });
+
+      document.getElementById('btn-reset-profile').addEventListener('click', () => {
+        const presetKey = document.getElementById('profile-preset-select').value || 'default_cycling';
+        state.mappings = JSON.parse(JSON.stringify(PRESET_PROFILES[presetKey].mappings));
+        persistProfileToStorage();
+        loadEditorForSelectedControl();
+        showToast('Mappings reset to preset defaults.', 'info');
+      });
+
+      const ioDrawer = document.getElementById('json-io-drawer');
+      const ioTextarea = document.getElementById('json-io-textarea');
+      const ioTitle = document.getElementById('json-io-title');
+      const applyImportBtn = document.getElementById('btn-apply-import-json');
+
+      document.getElementById('btn-export-json').addEventListener('click', () => {
+        ioDrawer.classList.remove('hidden');
+        ioTitle.textContent = 'Exported Mapping Profile (JSON)';
+        applyImportBtn.classList.add('hidden');
+        ioTextarea.value = JSON.stringify({
+          app: 'zwift-ride-controller-mapper',
+          version: 1,
+          broadcastChannel: state.broadcastChannelName,
+          mappings: state.mappings
+        }, null, 2);
+      });
+
+      document.getElementById('btn-import-json-toggle').addEventListener('click', () => {
+        ioDrawer.classList.remove('hidden');
+        ioTitle.textContent = 'Paste Mapping JSON to Import';
+        applyImportBtn.classList.remove('hidden');
+        ioTextarea.value = '';
+        ioTextarea.focus();
+      });
+
+      applyImportBtn.addEventListener('click', () => {
+        try {
+          const parsed = JSON.parse(ioTextarea.value);
+          const importedMappings = parsed.mappings || parsed;
+          if (!importedMappings || typeof importedMappings !== 'object') {
+            throw new Error('Invalid JSON structure');
+          }
+          state.mappings = { ...state.mappings, ...importedMappings };
+          persistProfileToStorage();
+          loadEditorForSelectedControl();
+          ioDrawer.classList.add('hidden');
+          showToast('Imported mapping profile successfully!', 'success');
+        } catch (err) {
+          showToast(`Import failed: ${err.message}`, 'error');
+        }
+      });
+
+      document.getElementById('btn-copy-json').addEventListener('click', () => {
+        copyTextToClipboard(ioTextarea.value, 'JSON profile copied to clipboard!');
+      });
+
+      document.getElementById('btn-close-json-drawer').addEventListener('click', () => {
+        ioDrawer.classList.add('hidden');
+      });
+
+      // BroadcastChannel & WebSocket controls
+      document.getElementById('btn-apply-broadcast').addEventListener('click', () => {
+        const name = document.getElementById('broadcast-channel-name').value.trim() || 'zwift-ride-mapper';
+        state.broadcastChannelName = name;
+        ensureBroadcastChannel();
+        persistProfileToStorage();
+        showToast(`Bound BroadcastChannel "${name}"`, 'success');
+      });
+
+      document.getElementById('btn-ping-broadcast').addEventListener('click', () => {
+        emitBroadcastEvent({
+          source: 'zwift-ride-controller-mapper',
+          type: 'ping',
+          channel: state.broadcastChannelName,
+          timestamp: new Date().toISOString()
+        });
+        appendLog('MAPPED', 'BROADCAST', 'bg-emerald-500/20 text-emerald-300', `Ping emitted on "${state.broadcastChannelName}"`);
+        showToast(`Ping sent on "${state.broadcastChannelName}"`, 'info');
+      });
+
+      document.getElementById('btn-ws-toggle').addEventListener('click', toggleWebSocketBridge);
+
+      // Companion snippet tabs & copy
+      document.getElementById('tab-snippet-node').addEventListener('click', () => {
+        state.activeSnippetTab = 'node';
+        renderBridgeSnippet();
+      });
+      document.getElementById('tab-snippet-python').addEventListener('click', () => {
+        state.activeSnippetTab = 'python';
+        renderBridgeSnippet();
+      });
+      document.getElementById('btn-copy-snippet').addEventListener('click', () => {
+        copyTextToClipboard(SNIPPETS[state.activeSnippetTab], 'Companion bridge snippet copied!');
+      });
+
+      // Event log controls
+      document.getElementById('log-filter-select').addEventListener('change', (e) => {
+        state.logFilter = e.target.value;
+      });
+      document.getElementById('btn-pause-log').addEventListener('click', (e) => {
+        state.logPaused = !state.logPaused;
+        e.target.textContent = state.logPaused ? 'Resume' : 'Pause';
+      });
+      document.getElementById('btn-clear-log').addEventListener('click', () => {
+        state.eventCount = 0;
+        document.getElementById('event-count-badge').textContent = '0 events';
+        document.getElementById('event-log-container').innerHTML =
+          '<div class="text-slate-500 text-center py-8">Event log cleared.</div>';
+      });
+    }
+
+    // Boot application
+    window.addEventListener('DOMContentLoaded', () => {
+      updateBleSupportBadge();
+      loadProfileFromStorage();
+      ensureBroadcastChannel();
+      buildSimulatorQuickButtons();
+      renderBridgeSnippet();
+      selectControl(state.selectedControlId);
+      renderControllerVisuals();
+      bindEvents();
+    });
   </script>
 </body>
 </html>
