@@ -844,22 +844,22 @@
     // Controller definitions across Left Pod, Right Pod, and Analog Paddles
     const CONTROLS = [
       // Left Pod buttons (active-low bit indices)
-      { id: 'left_up', title: 'Left Pod — Up (D-Pad)', pod: 'Left Pod', kind: 'button', bitIndex: 0, simKey: 'ArrowUp' },
-      { id: 'left_down', title: 'Left Pod — Down (D-Pad)', pod: 'Left Pod', kind: 'button', bitIndex: 1, simKey: 'ArrowDown' },
-      { id: 'left_left', title: 'Left Pod — Left (D-Pad)', pod: 'Left Pod', kind: 'button', bitIndex: 2, simKey: 'ArrowLeft' },
-      { id: 'left_right', title: 'Left Pod — Right (D-Pad)', pod: 'Left Pod', kind: 'button', bitIndex: 3, simKey: 'ArrowRight' },
-      { id: 'left_ls1', title: 'Left Pod — LS1 (Gear Shifter)', pod: 'Left Pod', kind: 'button', bitIndex: 4, simKey: 'KeyZ' },
-      { id: 'left_ls2', title: 'Left Pod — LS2 (Gear Shifter)', pod: 'Left Pod', kind: 'button', bitIndex: 5, simKey: 'KeyC' },
-      { id: 'left_lb', title: 'Left Pod — LB (Power Up / Ride On)', pod: 'Left Pod', kind: 'button', bitIndex: 6, simKey: 'KeyQ' },
+      { id: 'left_up', title: 'Left Pod — Up (D-Pad)', pod: 'Left Pod', kind: 'button', bitIndex: 1, simKey: 'ArrowUp' },
+      { id: 'left_down', title: 'Left Pod — Down (D-Pad)', pod: 'Left Pod', kind: 'button', bitIndex: 3, simKey: 'ArrowDown' },
+      { id: 'left_left', title: 'Left Pod — Left (D-Pad)', pod: 'Left Pod', kind: 'button', bitIndex: 0, simKey: 'ArrowLeft' },
+      { id: 'left_right', title: 'Left Pod — Right (D-Pad)', pod: 'Left Pod', kind: 'button', bitIndex: 2, simKey: 'ArrowRight' },
+      { id: 'left_ls1', title: 'Left Pod — LS1 (Gear Shifter)', pod: 'Left Pod', kind: 'button', bitIndex: 8, simKey: 'KeyZ' },
+      { id: 'left_ls2', title: 'Left Pod — LS2 (Gear Shifter)', pod: 'Left Pod', kind: 'button', bitIndex: 9, simKey: 'KeyC' },
+      { id: 'left_lb', title: 'Left Pod — LB (Power Up / Ride On)', pod: 'Left Pod', kind: 'button', bitIndex: 10, simKey: 'KeyQ' },
 
       // Right Pod buttons
-      { id: 'right_rs1', title: 'Right Pod — RS1 (Gear Shifter, Shift +)', pod: 'Right Pod', kind: 'button', bitIndex: 7, simKey: 'Equal' },
-      { id: 'right_rs2', title: 'Right Pod — RS2 (Gear Shifter, Shift −)', pod: 'Right Pod', kind: 'button', bitIndex: 8, simKey: 'Minus' },
-      { id: 'right_a', title: 'Right Pod — A', pod: 'Right Pod', kind: 'button', bitIndex: 9, simKey: 'KeyE' },
-      { id: 'right_b', title: 'Right Pod — B', pod: 'Right Pod', kind: 'button', bitIndex: 10, simKey: 'KeyU' },
-      { id: 'right_y', title: 'Right Pod — Y', pod: 'Right Pod', kind: 'button', bitIndex: 11, simKey: 'KeyY' },
-      { id: 'right_z', title: 'Right Pod — Z', pod: 'Right Pod', kind: 'button', bitIndex: 12, simKey: 'KeyX' },
-      { id: 'right_rb', title: 'Right Pod — RB (Power Up / Ride On)', pod: 'Right Pod', kind: 'button', bitIndex: 13, simKey: 'KeyR' },
+      { id: 'right_rs1', title: 'Right Pod — RS1 (Gear Shifter, Shift +)', pod: 'Right Pod', kind: 'button', bitIndex: 12, simKey: 'Equal' },
+      { id: 'right_rs2', title: 'Right Pod — RS2 (Gear Shifter, Shift −)', pod: 'Right Pod', kind: 'button', bitIndex: 13, simKey: 'Minus' },
+      { id: 'right_a', title: 'Right Pod — A', pod: 'Right Pod', kind: 'button', bitIndex: 4, simKey: 'KeyE' },
+      { id: 'right_b', title: 'Right Pod — B', pod: 'Right Pod', kind: 'button', bitIndex: 5, simKey: 'KeyU' },
+      { id: 'right_y', title: 'Right Pod — Y', pod: 'Right Pod', kind: 'button', bitIndex: 6, simKey: 'KeyY' },
+      { id: 'right_z', title: 'Right Pod — Z', pod: 'Right Pod', kind: 'button', bitIndex: 7, simKey: 'KeyX' },
+      { id: 'right_rb', title: 'Right Pod — RB (Power Up / Ride On)', pod: 'Right Pod', kind: 'button', bitIndex: 14, simKey: 'KeyR' },
 
       // Analog Steering / Braking Levers
       { id: 'analog_left', title: 'Left Analog Paddle (Steer / Brake)', pod: 'Left Pod', kind: 'analog', axisIndex: 0 },
@@ -1102,8 +1102,7 @@
         // Extract 32-bit active-low button bitmask if present
         // Zwift Ride 0x23 packets often carry a varint/fixed bitmask where 0 = pressed, 1 = released
         let activeLowMask = 0xffffffff;
-        let leftAnalogRaw = 0;
-        let rightAnalogRaw = 0;
+        const analogByLoc = {};
 
         try {
           if (bytes.length >= 2) {
@@ -1165,8 +1164,7 @@
                         cursor = itemEnd;
                       }
                     }
-                    if (loc === 0) leftAnalogRaw = val;
-                    if (loc === 1) rightAnalogRaw = val;
+                    analogByLoc[loc] = val;
                     cursor = itemEnd;
                   } else if (subWire === 0) {
                     const skipV = readVarint(bytes, cursor);
@@ -1196,32 +1194,26 @@
 
         document.getElementById('decoded-mask-hex').textContent = `0x${activeLowMask.toString(16).toUpperCase().padStart(8, '0')}`;
 
-        // A learned map (from a mapping log) takes priority over the guessed bit layout
-        let nextPressed;
-        if (MAP.learned && Object.keys(MAP.learned).length) {
-          nextPressed = matchLearnedPressed(bytes);
-        } else {
-          // Active-low logic: bit === 0 means button is PRESSED
-          nextPressed = new Set();
-          CONTROLS.filter((c) => c.kind === 'button').forEach((btn) => {
-            const bitIsZero = ((activeLowMask >>> btn.bitIndex) & 1) === 0;
-            if (bitIsZero) {
-              nextPressed.add(btn.id);
-            }
-          });
-        }
-
-        // While mapping, 0x23 packets feed the recorder and nothing is dispatched
+        // While mapping, packets feed the mapper. Otherwise use the mapped bits (or built-in defaults)
         if (MAP.active) {
-          mapOnKeypad(bytes);
+          mapOnKeypad({ mask: activeLowMask, analog: [analogByLoc[0] ?? 0, analogByLoc[1] ?? 0], hex: hexStr });
           recordPacketMetric(startPerf);
           return;
         }
 
-        applyTelemetryState(nextPressed, {
-          analog_left: clampPercent(leftAnalogRaw),
-          analog_right: clampPercent(rightAnalogRaw)
-        }, `0x23 [${hexStr}]`, startPerf, 'BLE');
+        const nextPressed = new Set();
+        CONTROLS.filter((c) => c.kind === 'button').forEach((btn) => {
+          const bit = MAP.bitMap[btn.id] ?? btn.bitIndex;
+          if (((activeLowMask >>> bit) & 1) === 0) nextPressed.add(btn.id);
+        });
+
+        const analogVals = {};
+        ['analog_left', 'analog_right'].forEach((id) => {
+          const loc = MAP.analogLoc[id] ?? (id === 'analog_left' ? 0 : 1);
+          analogVals[id] = clampPercent(analogByLoc[loc] ?? 0);
+        });
+
+        applyTelemetryState(nextPressed, analogVals, `0x23 [${hexStr}]`, startPerf, 'BLE');
       } else {
         // Keepalives are ignored while mapping
         if (MAP.active) {
@@ -2165,145 +2157,133 @@ if __name__ == "__main__":
   </script>
   <script>
     // =========================================================================
-    // 9. GUIDED CONTROLLER MAPPING
-    // Records 0x23 keypad packets only. Keepalive packets are ignored.
-    // Output: a text log for people, plus a JSON map the decoder uses to read buttons.
+    // 9. GUIDED CONTROLLER MAPPER (v2)
+    // No idle baseline is needed. A button press shows as bits cleared in the
+    // 0x23 keypad mask (active-low: 0 = pressed, all ones = rest). Analogue
+    // levers come from the analog group of the same 0x23 packet. Keepalives
+    // are ignored while mapping.
     // =========================================================================
-    const MAP_FORMAT = 'zwift-ride-map/1';
-    const MAP_STORAGE_KEY = 'zwift_ride_learned_map_v1';
-    const MAP_ARM_SAMPLES = 8;     // idle packets needed before a press can be detected
-    const MAP_MAX_SAMPLES = 20;
+    const MAP_FORMAT = 'zwift-ride-map/2';
+    const MAP_STORAGE_KEY = 'zwift_ride_map_v2';
+    const MAP_BUTTON_BITS = 15;   // mask bits 0-14 carry the 14 buttons
+    const MAP_ANALOG_MOVE = 25;   // lever counts as pressed beyond this change
+    const MAP_ANALOG_REST = 8;    // and released once back inside this band
+    const MAP_MAX_HEX = 6;
 
     const MAP = {
       active: false,
       steps: [],
       index: 0,
-      phase: 'idle',        // idle | pressing | released
-      idleSamples: [],      // 0x23 packets seen with nothing held
-      ref: null,            // { offsets, values }: bytes that stay constant at idle
-      pressSamples: [],     // 0x23 packets while held
-      releaseSamples: [],   // 0x23 packets after release
-      results: {},          // stepId -> recorded detail, or { skipped: true }
-      learned: null,        // stepId -> { title, signature: [[offset, pressedValue]] }
-      keepaliveIgnored: 0,
+      phase: 'waiting',        // waiting | pressed | released
+      cleared: new Set(),      // bits cleared during this step's press
+      pressHex: [],
+      releaseHex: [],
+      analogBase: null,
+      analogPos: [0, 0],       // largest move above zero, per channel
+      analogNeg: [0, 0],       // largest move below zero, per channel
+      bitMap: {},              // control id -> mask bit
+      analogLoc: {},           // control id -> analogue channel (loc 0 or 1)
+      results: {},             // step id -> recorded detail or { skipped: true }
       keypadPackets: 0,
-      lastHex: ''
+      keepaliveIgnored: 0,
+      lastHex: '',
+      lastMask: null
     };
-
-    function mapHex(arr) {
-      return Array.from(arr).map((b) => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
-    }
 
     function hex2(v) {
       return '0x' + Number(v).toString(16).padStart(2, '0').toUpperCase();
     }
 
-    function mapPush(list, item) {
-      list.push(item);
-      if (list.length > MAP_MAX_SAMPLES) list.shift();
+    function mapHex(arr) {
+      return Array.from(arr).map((b) => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
     }
 
-    function mapComputeRef() {
-      const S = MAP.idleSamples;
-      if (S.length < MAP_ARM_SAMPLES) return null;
-      const minLen = Math.min(...S.map((s) => s.length));
-      const offsets = [];
-      const values = [];
-      for (let i = 0; i < minLen; i++) {
-        const v = S[0][i];
-        if (S.every((s) => s[i] === v)) {
-          offsets.push(i);
-          values.push(v);
-        }
-      }
-      return { offsets, values };
-    }
-
-    function mapDiffersFromRef(arr) {
-      const ref = MAP.ref;
-      if (!ref || !ref.offsets.length) return false;
-      return ref.offsets.some((off, i) => arr[off] !== ref.values[i]);
-    }
-
-    function mapResetStepCapture() {
-      MAP.phase = 'idle';
-      MAP.idleSamples = [];
-      MAP.ref = null;
-      MAP.pressSamples = [];
-      MAP.releaseSamples = [];
-    }
-
-    function mapCurrentStep() {
+    function mapCurrent() {
       return MAP.steps[MAP.index] || null;
     }
 
-    function mapUnique(samples) {
-      const seen = [];
-      samples.forEach((s) => {
-        const h = mapHex(s);
-        if (!seen.includes(h)) seen.push(h);
-      });
-      return seen.slice(0, 8);
+    function mapPushHex(list, hex) {
+      if (!list.includes(hex) && list.length < MAP_MAX_HEX) list.push(hex);
     }
 
-    /** Called for every 0x23 packet while mapping is active. */
-    function mapOnKeypad(bytes) {
-      if (!mapCurrentStep()) return;
-      const arr = Array.from(bytes);
-      MAP.keypadPackets++;
-      MAP.lastHex = mapHex(arr);
+    function mapClearedBits(mask) {
+      const out = [];
+      for (let b = 0; b < MAP_BUTTON_BITS; b++) {
+        if (((mask >>> b) & 1) === 0) out.push(b);
+      }
+      return out;
+    }
 
-      if (MAP.phase === 'idle') {
-        if (MAP.idleSamples.length >= MAP_ARM_SAMPLES && mapDiffersFromRef(arr)) {
-          MAP.phase = 'pressing';
-          mapPush(MAP.pressSamples, arr);
-        } else {
-          mapPush(MAP.idleSamples, arr);
-          MAP.ref = mapComputeRef();
-        }
-      } else if (MAP.phase === 'pressing') {
-        if (mapDiffersFromRef(arr)) {
-          mapPush(MAP.pressSamples, arr);
-        } else {
+    function mapOwnerOfBit(bit, exceptId) {
+      return Object.keys(MAP.bitMap).find((id) => id !== exceptId && MAP.bitMap[id] === bit) || null;
+    }
+
+    function mapOwnerOfLoc(loc, exceptId) {
+      return Object.keys(MAP.analogLoc).find((id) => id !== exceptId && MAP.analogLoc[id] === loc) || null;
+    }
+
+    function mapTitle(id) {
+      const c = CONTROLS.find((x) => x.id === id);
+      return c ? c.title : id;
+    }
+
+    function mapResetCapture() {
+      MAP.phase = 'waiting';
+      MAP.cleared = new Set();
+      MAP.pressHex = [];
+      MAP.releaseHex = [];
+      MAP.analogBase = null;
+      MAP.analogPos = [0, 0];
+      MAP.analogNeg = [0, 0];
+    }
+
+    /** Called for every 0x23 packet while mapping. pkt = { mask, analog: [loc0, loc1], hex } */
+    function mapOnKeypad(pkt) {
+      const step = mapCurrent();
+      if (!step) return;
+      MAP.keypadPackets++;
+      MAP.lastHex = pkt.hex;
+      MAP.lastMask = pkt.mask >>> 0;
+
+      if (step.kind === 'analog') {
+        const vals = pkt.analog;
+        if (!MAP.analogBase) MAP.analogBase = vals.slice();
+        const signed = vals.map((v, c) => v - MAP.analogBase[c]);
+        MAP.analogPos = MAP.analogPos.map((m, c) => Math.max(m, signed[c]));
+        MAP.analogNeg = MAP.analogNeg.map((m, c) => Math.max(m, -signed[c]));
+        const top = Math.max(...signed.map((x) => Math.abs(x)));
+        if (MAP.phase !== 'pressed' && top >= MAP_ANALOG_MOVE) {
+          MAP.phase = 'pressed';
+        } else if (MAP.phase === 'pressed' && top <= MAP_ANALOG_REST) {
           MAP.phase = 'released';
-          mapPush(MAP.releaseSamples, arr);
         }
-      } else if (MAP.phase === 'released') {
-        if (mapDiffersFromRef(arr)) {
-          MAP.phase = 'pressing';
-          mapPush(MAP.pressSamples, arr);
-        } else {
-          mapPush(MAP.releaseSamples, arr);
+        if (MAP.phase === 'pressed') mapPushHex(MAP.pressHex, pkt.hex);
+        else if (MAP.phase === 'released') mapPushHex(MAP.releaseHex, pkt.hex);
+      } else {
+        const cleared = mapClearedBits(pkt.mask);
+        if (cleared.length) {
+          MAP.phase = 'pressed';
+          cleared.forEach((b) => MAP.cleared.add(b));
+          mapPushHex(MAP.pressHex, pkt.hex);
+        } else if (MAP.phase === 'pressed') {
+          MAP.phase = 'released';
+          mapPushHex(MAP.releaseHex, pkt.hex);
+        } else if (MAP.phase === 'released') {
+          mapPushHex(MAP.releaseHex, pkt.hex);
         }
       }
       mapRender();
     }
 
-    /** Keepalive packets are counted but never recorded while mapping. */
+    /** Keepalives are counted but never used while mapping. */
     function mapOnKeepalive() {
       MAP.keepaliveIgnored++;
       if (MAP.keepaliveIgnored % 5 === 0) mapRender();
     }
 
-    /** Bytes that change between idle and held. Only stable idle bytes are compared. */
-    function mapBuildSignature() {
-      const ref = MAP.ref;
-      if (!ref || !MAP.pressSamples.length) return [];
-      const sig = [];
-      ref.offsets.forEach((off, i) => {
-        const vals = MAP.pressSamples.filter((s) => off < s.length).map((s) => s[off]);
-        if (!vals.length) return;
-        if (vals.every((v) => v === vals[0]) && vals[0] !== ref.values[i]) {
-          sig.push({ offset: off, pressed: vals[0], idle: ref.values[i] });
-        }
-      });
-      return sig;
-    }
-
     function mapPersist() {
       try {
-        if (MAP.learned) localStorage.setItem(MAP_STORAGE_KEY, JSON.stringify(MAP.learned));
-        else localStorage.removeItem(MAP_STORAGE_KEY);
+        localStorage.setItem(MAP_STORAGE_KEY, JSON.stringify({ format: MAP_FORMAT, buttons: MAP.bitMap, analog: MAP.analogLoc }));
       } catch (err) {
         // Storage can be blocked. The mapping still works for this session.
       }
@@ -2312,53 +2292,65 @@ if __name__ == "__main__":
     function mapLoadPersisted() {
       try {
         const raw = localStorage.getItem(MAP_STORAGE_KEY);
-        if (raw) MAP.learned = JSON.parse(raw);
+        if (!raw) return;
+        const data = JSON.parse(raw);
+        if (data && data.format === MAP_FORMAT) {
+          MAP.bitMap = data.buttons || {};
+          MAP.analogLoc = data.analog || {};
+        }
       } catch (err) {
-        MAP.learned = null;
+        // Ignore a damaged saved map. Built-in defaults are used instead.
       }
     }
 
     function mapConfirm() {
-      const step = mapCurrentStep();
+      const step = mapCurrent();
       if (!step) return;
-      if (!MAP.pressSamples.length) {
-        showToast('No press captured yet. Press and hold the control, then release it.', 'warn');
-        return;
-      }
-      const sig = mapBuildSignature();
-      if (!sig.length) {
-        showToast('No stable bytes changed on that press. Press Redo and try again.', 'warn');
-        return;
-      }
 
-      MAP.results[step.id] = {
-        title: step.title,
-        signature: sig,
-        idleRef: MAP.ref.offsets.map((o, i) => ({ offset: o, value: MAP.ref.values[i] })),
-        pressHex: mapUnique(MAP.pressSamples),
-        releaseHex: mapUnique(MAP.releaseSamples),
-        counts: { idle: MAP.idleSamples.length, press: MAP.pressSamples.length, release: MAP.releaseSamples.length }
-      };
-
-      MAP.learned = MAP.learned || {};
-      MAP.learned[step.id] = { title: step.title, signature: sig.map((s) => [s.offset, s.pressed]) };
-      mapPersist();
-
-      // Warn if another control already uses the same bytes
-      const clash = Object.entries(MAP.learned).find(([id, e]) => id !== step.id &&
-        JSON.stringify(e.signature) === JSON.stringify(MAP.learned[step.id].signature));
-      if (clash) {
-        showToast(`Saved, but ${step.title} has the same bytes as ${clash[1].title}. Redo one of them.`, 'warn');
+      if (step.kind === 'analog') {
+        const pos = MAP.analogPos;
+        const neg = MAP.analogNeg;
+        const sum = [pos[0] + neg[0], pos[1] + neg[1]];
+        const loc = sum[0] >= sum[1] ? 0 : 1;
+        if (pos[loc] < MAP_ANALOG_MOVE || neg[loc] < MAP_ANALOG_MOVE) {
+          showToast(`Move the lever fully both ways. So far: one way ${pos[loc]}, the other way ${neg[loc]} (each needs ${MAP_ANALOG_MOVE}+).`, 'warn');
+          return;
+        }
+        const other = mapOwnerOfLoc(loc, step.id);
+        if (other) {
+          showToast(`Channel ${loc} is already used by ${mapTitle(other)}. Redo this lever.`, 'warn');
+          return;
+        }
+        MAP.analogLoc[step.id] = loc;
+        MAP.results[step.id] = { title: step.title, loc, pos: pos[loc], neg: neg[loc], pressHex: MAP.pressHex.slice(), releaseHex: MAP.releaseHex.slice() };
       } else {
-        showToast(`Saved: ${step.title}`, 'success');
+        const bits = [...MAP.cleared];
+        if (!bits.length) {
+          showToast('No press seen yet. Hold the control, then release it.', 'warn');
+          return;
+        }
+        if (bits.length > 1) {
+          showToast(`More than one bit moved (${bits.join(', ')}). Press only this control, then Redo.`, 'warn');
+          return;
+        }
+        const bit = bits[0];
+        const other = mapOwnerOfBit(bit, step.id);
+        if (other) {
+          showToast(`Bit ${bit} is already used by ${mapTitle(other)}. Redo this control.`, 'warn');
+          return;
+        }
+        MAP.bitMap[step.id] = bit;
+        MAP.results[step.id] = { title: step.title, bit, pressHex: MAP.pressHex.slice(), releaseHex: MAP.releaseHex.slice() };
       }
-      appendLog('MAP', 'SAVED', 'bg-emerald-500/20 text-emerald-300', `${step.title} mapped`,
-        sig.map((s) => `byte[${s.offset}]=${hex2(s.pressed)}`).join(', '));
+
+      mapPersist();
+      appendLog('MAP', 'SAVED', 'bg-emerald-500/20 text-emerald-300', `${step.title} saved`);
+      showToast(`Saved: ${step.title}`, 'success');
       mapAdvance();
     }
 
     function mapSkip() {
-      const step = mapCurrentStep();
+      const step = mapCurrent();
       if (!step) return;
       MAP.results[step.id] = { title: step.title, skipped: true };
       mapAdvance();
@@ -2366,7 +2358,7 @@ if __name__ == "__main__":
 
     function mapAdvance() {
       MAP.index++;
-      mapResetStepCapture();
+      mapResetCapture();
       if (MAP.index >= MAP.steps.length) {
         MAP.active = false;
         appendLog('MAP', 'DONE', 'bg-emerald-500/20 text-emerald-300', 'Mapping run finished. Export the log to keep it.');
@@ -2380,13 +2372,16 @@ if __name__ == "__main__":
         showToast('Connect the Zwift Ride first.', 'warn');
         return;
       }
-      MAP.steps = CONTROLS.filter((c) => c.kind === 'button');
+      // A new run replaces the old map. Anything skipped falls back to the built-in default.
+      MAP.steps = CONTROLS.filter((c) => c.kind === 'button' || c.kind === 'analog');
       MAP.index = 0;
       MAP.results = {};
-      MAP.keepaliveIgnored = 0;
+      MAP.bitMap = {};
+      MAP.analogLoc = {};
       MAP.keypadPackets = 0;
+      MAP.keepaliveIgnored = 0;
       MAP.lastHex = '';
-      mapResetStepCapture();
+      mapResetCapture();
       MAP.active = true;
       appendLog('MAP', 'START', 'bg-sky-500/20 text-sky-300', `Mapping started: ${MAP.steps.length} controls`);
       mapRender();
@@ -2394,29 +2389,14 @@ if __name__ == "__main__":
 
     function mapStop() {
       MAP.active = false;
-      mapResetStepCapture();
+      mapResetCapture();
       appendLog('MAP', 'STOP', 'bg-slate-800 text-slate-300', 'Mapping stopped');
       mapRender();
     }
 
     function mapRedo() {
-      mapResetStepCapture();
+      mapResetCapture();
       mapRender();
-    }
-
-    /** Matches learned signatures against a 0x23 packet. Longest signature wins. */
-    function matchLearnedPressed(bytes) {
-      const hits = [];
-      if (MAP.learned) {
-        Object.entries(MAP.learned).forEach(([id, e]) => {
-          const sig = e.signature || [];
-          if (sig.length && sig.every(([off, val]) => off < bytes.length && bytes[off] === val)) {
-            hits.push({ id, len: sig.length });
-          }
-        });
-      }
-      const maxLen = Math.max(0, ...hits.map((h) => h.len));
-      return new Set(hits.filter((h) => h.len === maxLen).map((h) => h.id));
     }
 
     function mapExportText() {
@@ -2426,24 +2406,33 @@ if __name__ == "__main__":
       L.push(`Format: ${MAP_FORMAT}`);
       L.push(`Recorded: ${new Date().toISOString()}`);
       L.push(`Device: ${dev}`);
-      L.push('Packets: 0x23 keypad status only. Keepalive packets were excluded.');
+      L.push('Packets: 0x23 keypad status only. Keepalive packets excluded.');
+      L.push('Buttons: bit N of the 32-bit keypad mask, active-low (0 = pressed). Rest = FFFFFFFF.');
+      L.push('Levers: analogue channel (loc) in the analog group of the 0x23 packet.');
       L.push('');
       MAP.steps.forEach((step) => {
         const r = MAP.results[step.id];
         L.push(`--- ${step.title} [${step.id}] ---`);
-        if (!r) { L.push('Not recorded in this run'); L.push(''); return; }
-        if (r.skipped) { L.push('Skipped'); L.push(''); return; }
-        L.push(`Samples: idle ${r.counts.idle}, press ${r.counts.press}, release ${r.counts.release}`);
-        L.push('Idle reference (stable bytes): ' + r.idleRef.map((x) => `[${x.offset}]=${hex2(x.value)}`).join(' '));
-        L.push('Press packets:');
-        r.pressHex.forEach((h) => L.push('  ' + h));
-        L.push('Release packets:');
-        r.releaseHex.forEach((h) => L.push('  ' + h));
-        L.push('Signature (bytes that change on press): ' +
-          r.signature.map((s) => `[${s.offset}]=${hex2(s.pressed)} (idle ${hex2(s.idle)})`).join(' '));
+        if (!r) {
+          L.push('Not recorded in this run');
+        } else if (r.skipped) {
+          L.push('Skipped');
+        } else if (r.bit !== undefined) {
+          L.push(`Bit ${r.bit}`);
+          L.push('Press packets:');
+          r.pressHex.forEach((h) => L.push('  ' + h));
+          L.push('Release packets:');
+          r.releaseHex.forEach((h) => L.push('  ' + h));
+        } else {
+          L.push(`Analogue channel ${r.loc} (one way ${r.pos}, other way ${r.neg})`);
+          L.push('Press packets:');
+          r.pressHex.forEach((h) => L.push('  ' + h));
+          L.push('Release packets:');
+          r.releaseHex.forEach((h) => L.push('  ' + h));
+        }
         L.push('');
       });
-      const json = { format: MAP_FORMAT, packet: '0x23', controls: MAP.learned || {} };
+      const json = { format: MAP_FORMAT, buttons: MAP.bitMap, analog: MAP.analogLoc };
       L.push('=== MAP JSON BEGIN ===');
       L.push(JSON.stringify(json, null, 2));
       L.push('=== MAP JSON END ===');
@@ -2451,7 +2440,7 @@ if __name__ == "__main__":
     }
 
     function mapExport() {
-      if (!Object.keys(MAP.results).length && !MAP.learned) {
+      if (!Object.keys(MAP.results).length && !Object.keys(MAP.bitMap).length) {
         showToast('Nothing recorded yet.', 'warn');
         return;
       }
@@ -2473,20 +2462,14 @@ if __name__ == "__main__":
           const text = String(reader.result);
           const m = text.match(/=== MAP JSON BEGIN ===([\s\S]*?)=== MAP JSON END ===/);
           const data = JSON.parse(m ? m[1] : text);
-          if (!data || data.format !== MAP_FORMAT || !data.controls) {
-            throw new Error('not a Zwift Ride map log');
+          if (!data || data.format !== MAP_FORMAT) {
+            throw new Error('this is not a v2 mapping log. Remap the controller.');
           }
-          const learned = {};
-          Object.entries(data.controls).forEach(([id, e]) => {
-            if (Array.isArray(e.signature) && e.signature.length) {
-              learned[id] = { title: e.title || id, signature: e.signature };
-            }
-          });
-          if (!Object.keys(learned).length) throw new Error('no controls with signatures');
-          MAP.learned = learned;
+          MAP.bitMap = data.buttons || {};
+          MAP.analogLoc = data.analog || {};
           mapPersist();
           mapRender();
-          showToast(`Loaded ${Object.keys(learned).length} mapped controls.`, 'success');
+          showToast(`Loaded ${Object.keys(MAP.bitMap).length} buttons and ${Object.keys(MAP.analogLoc).length} levers.`, 'success');
         } catch (err) {
           showToast(`Import failed: ${err.message}`, 'error');
         }
@@ -2495,15 +2478,15 @@ if __name__ == "__main__":
     }
 
     function mapClear() {
-      MAP.learned = null;
-      MAP.results = {};
-      mapPersist();
+      MAP.bitMap = {};
+      MAP.analogLoc = {};
+      try { localStorage.removeItem(MAP_STORAGE_KEY); } catch (err) { /* ignore */ }
       mapRender();
-      showToast('Mapping cleared. Buttons use the built-in bit layout again.', 'info');
+      showToast('Mapping cleared. Built-in defaults are used again.', 'info');
     }
 
     function mapRender() {
-      const step = mapCurrentStep();
+      const step = mapCurrent();
       const progress = document.getElementById('map-progress');
       const prompt = document.getElementById('map-prompt');
       const status = document.getElementById('map-status');
@@ -2513,33 +2496,35 @@ if __name__ == "__main__":
 
       if (MAP.active && step) {
         progress.textContent = `Control ${MAP.index + 1} of ${MAP.steps.length}`;
-        if (MAP.phase === 'idle' && MAP.idleSamples.length < MAP_ARM_SAMPLES) {
-          prompt.textContent = `Hands off the controller. Recording baseline (${MAP.idleSamples.length}/${MAP_ARM_SAMPLES}).`;
-        } else if (MAP.phase === 'idle') {
-          prompt.textContent = `Press and hold: ${step.title}`;
-        } else if (MAP.phase === 'pressing') {
-          prompt.textContent = 'Holding. Now release it.';
+        if (step.kind === 'analog') {
+          if (MAP.phase === 'waiting') prompt.textContent = `Move ${step.title} fully one way, then fully the other way.`;
+          else if (MAP.phase === 'pressed') prompt.textContent = 'Moving. Return to zero, then go the other way.';
+          else prompt.textContent = `Released. Press OK to save ${step.title}, or Redo.`;
         } else {
-          prompt.textContent = `Released. Press OK to save ${step.title}, or Redo.`;
+          if (MAP.phase === 'waiting') prompt.textContent = `Press and hold: ${step.title}`;
+          else if (MAP.phase === 'pressed') prompt.textContent = 'Holding. Now release it.';
+          else prompt.textContent = `Released. Press OK to save ${step.title}, or Redo.`;
         }
-        status.textContent = `Press packets: ${MAP.pressSamples.length} · Release packets: ${MAP.releaseSamples.length}`;
+        status.textContent = `Bits seen: ${[...MAP.cleared].join(', ') || 'none'} · Lever +${MAP.analogPos.join(' / ')} / −${MAP.analogNeg.join(' / ')}`;
       } else if (MAP.steps.length && MAP.index >= MAP.steps.length) {
         progress.textContent = 'Run complete';
-        prompt.textContent = `${Object.keys(MAP.learned || {}).length} controls mapped. Export the log.`;
-        status.textContent = 'Press Start mapping to re-record any control.';
+        prompt.textContent = `${Object.keys(MAP.bitMap).length} buttons and ${Object.keys(MAP.analogLoc).length} levers mapped. Export the log.`;
+        status.textContent = 'Start mapping again to remap everything.';
       } else {
         progress.textContent = MAP.steps.length ? 'Stopped' : 'Not started';
         prompt.textContent = state.ble.connected
           ? 'Press Start mapping, then follow the prompts.'
           : 'Connect the Zwift Ride, then press Start mapping.';
-        const n = Object.keys(MAP.learned || {}).length;
-        status.textContent = n ? `${n} controls already mapped. Export, import or clear.` : '';
+        const n = Object.keys(MAP.bitMap).length + Object.keys(MAP.analogLoc).length;
+        status.textContent = n ? `${n} controls mapped. Export, import or clear.` : '';
       }
 
       live.textContent = `0x23 packets: ${MAP.keypadPackets} · keepalives ignored: ${MAP.keepaliveIgnored}` +
+        (MAP.lastMask !== null ? ` · mask: 0x${MAP.lastMask.toString(16).toUpperCase().padStart(8, '0')}` : '') +
         (MAP.lastHex ? ` · last: ${MAP.lastHex}` : '');
 
-      document.getElementById('map-ok').disabled = !(MAP.active && MAP.phase !== 'idle' && MAP.pressSamples.length);
+      const canConfirm = MAP.active && MAP.phase !== 'waiting';
+      document.getElementById('map-ok').disabled = !canConfirm;
       document.getElementById('map-redo').disabled = !MAP.active;
       document.getElementById('map-skip').disabled = !MAP.active;
       document.getElementById('map-stop').disabled = !MAP.active;
@@ -2549,15 +2534,21 @@ if __name__ == "__main__":
       MAP.steps.forEach((s, i) => {
         const row = document.createElement('div');
         const r = MAP.results[s.id];
-        const learned = MAP.learned && MAP.learned[s.id];
         let mark = '·';
         let cls = 'text-slate-500';
-        let detail = 'pending';
-        if (MAP.active && i === MAP.index) { mark = '→'; cls = 'text-zwift-orange'; detail = 'now'; }
-        else if (r && r.skipped) { mark = '–'; cls = 'text-slate-500'; detail = 'skipped'; }
-        else if (learned) {
-          mark = '✓'; cls = 'text-emerald-300';
-          detail = learned.signature.map(([off, v]) => `[${off}]=${hex2(v)}`).join(' ');
+        let detail;
+        if (MAP.active && i === MAP.index) {
+          mark = '→'; cls = 'text-zwift-orange'; detail = 'now';
+        } else if (r && r.skipped) {
+          mark = '–'; detail = 'skipped';
+        } else if (MAP.bitMap[s.id] !== undefined) {
+          mark = '✓'; cls = 'text-emerald-300'; detail = `bit ${MAP.bitMap[s.id]}`;
+        } else if (MAP.analogLoc[s.id] !== undefined) {
+          mark = '✓'; cls = 'text-emerald-300'; detail = `channel ${MAP.analogLoc[s.id]}`;
+        } else if (s.kind === 'button') {
+          detail = `default bit ${s.bitIndex}`;
+        } else {
+          detail = `default channel ${s.id === 'analog_left' ? 0 : 1}`;
         }
         row.className = cls;
         row.textContent = `${mark} ${s.title}  ${detail}`;
